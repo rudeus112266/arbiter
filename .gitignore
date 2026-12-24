@@ -7,9 +7,14 @@ target/
 
 # Environment files — never commit real secrets, not even once
 .env
-.env.local
+.env.*
 *.env
 !.env.example
+
+# Keys and registry credentials
+*.pem
+*.key
+.npmrc
 
 # OS
 .DS_Store

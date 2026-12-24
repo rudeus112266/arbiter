@@ -207,10 +207,6 @@ export async function getQuestionOnChain(questionId) {
   };
 }
 
-export async function getTimeoutLedgersOnChain() {
-  return simulateReadOnly('get_timeout_ledgers');
-}
-
 export async function getOwedOnChain(workerAddress) {
   const owed = await simulateReadOnly('get_owed', [addressArg(workerAddress)]);
   return BigInt(owed ?? 0);

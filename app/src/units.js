@@ -9,10 +9,3 @@ export function stroopsFromUsdcInput(value) {
   const paddedFrac = frac.padEnd(7, '0');
   return BigInt(whole) * 10_000_000n + BigInt(paddedFrac || '0');
 }
-
-export function usdcFromStroops(stroops) {
-  const s = BigInt(stroops);
-  const whole = s / 10_000_000n;
-  const frac = (s % 10_000_000n).toString().padStart(7, '0');
-  return `${whole}.${frac}`;
-}

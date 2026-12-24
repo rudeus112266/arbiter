@@ -14,14 +14,6 @@ import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk';
  */
 const STORAGE_KEY = 'arbiter_local_wallet_secret';
 
-export function hasLocalWallet() {
-  return !!localStorage.getItem(STORAGE_KEY);
-}
-
-export function clearLocalWallet() {
-  localStorage.removeItem(STORAGE_KEY);
-}
-
 /** Returns the raw secret for a one-time "back this up somewhere safe"
  * reveal — this wallet holds real staked USDC and accrued earnings, and
  * there is no recovery path if localStorage is cleared (browser reset,

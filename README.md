@@ -743,21 +743,24 @@ existing `jobs.js` store.
 arbiter/
 ├── .github/workflows/ci.yml      # contract/backend/app/demo-agent test+build+audit gates
 ├── Cargo.toml                    # workspace: contracts/oracle-escrow
-├── contracts/oracle-escrow/      # Soroban contract + tests (49 tests)
+├── contracts/oracle-escrow/      # Soroban contract + tests (56 tests)
 ├── backend/                      # Express oracle service
-│   ├── src/{server,oracle,jobs,dispatch,reconcile,metered,leaderboard,
-│   │         pendingQuestions,pricing,sponsor,stellarClient,
+│   ├── src/{server,config,oracle,jobs,dispatch,reconcile,metered,billing,
+│   │         apiKeyAuth,admin,adminAuth,anchorClient,anchorRecords,
+│   │         leaderboard,pendingQuestions,pricing,sponsor,stellarClient,
 │   │         store,rateLimit,sandbox,push,stats,payerIndex,
-│   │         workerAuth,logger,retry,config}.js
-│   └── test/{dispatch,reconcile,pricing,sponsor,pendingQuestions,
-│              rateLimit,server,sandbox,push,stats,payerIndex,leaderboard,
-│              workerAuth,idempotency,retry,stellarClient}.test.js  (120 tests)
-├── app/                          # Vite worker console + buyer dashboard + leaderboard (multi-page)
+│   │         workerAuth,logger,retry}.js
+│   └── test/{admin,adminAuth,anchor,apiKeyAuth,billing,dispatch,
+│              idempotency,leaderboard,logger,payerIndex,pendingQuestions,
+│              pricing,push,rateLimit,reconcile,retry,sandbox,server,
+│              sponsor,stats,stellarClient,store,workerAuth}.test.js  (186 tests)
+├── app/                          # Vite worker console + buyer dashboard + leaderboard + admin console (multi-page)
 │   ├── index.html                # worker console
 │   ├── dashboard.html            # read-only buyer dashboard
 │   ├── leaderboard.html          # public worker reputation leaderboard
+│   ├── admin.html                # ops console (bearer-token gated)
 │   ├── public/{manifest.json,sw.js}
-│   └── src/{main,dashboard,leaderboard,localWallet,contractCalls,units,style}.{js,css}
+│   └── src/{main,dashboard,leaderboard,admin,anchor,localWallet,contractCalls,units,style}.{js,css}
 ├── docs/                         # scf-x402-facilitator-proposal.md
 ├── landing/                      # marketing site — the hero itself IS the live sandbox demo
 ├── demo-agent/                   # headless buyer/worker/proof scripts (+ sandbox-ask.js)
@@ -767,10 +770,10 @@ arbiter/
 ## Running it
 
 ```sh
-# Contract — 49 tests, no chain needed
+# Contract — 56 tests, no chain needed
 cargo test -p oracle-escrow
 
-# Backend — 120 tests, no chain needed (spawns real ephemeral server
+# Backend — 186 tests, no chain needed (spawns real ephemeral server
 # processes for the rate-limit/CORS/push/sandbox/auth integration tests,
 # still no chain access)
 cd backend && npm install && npm test

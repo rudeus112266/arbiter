@@ -67,7 +67,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      # npm ci here (not npm install): the wallet-kit dependency tree pulls in
+      # npm install here (not npm ci): the wallet-kit dependency tree pulls in
       # several native/optional modules (usb, secp256k1, utf-8-validate, etc.)
       # whose platform-conditional lockfile entries didn't stay in sync
       # between local generation and the Linux CI runner — npm ci enforces an

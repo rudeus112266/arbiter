@@ -13,9 +13,10 @@ import { logger } from './logger.js';
  * NOT covered by this abstraction: the live worker SSE registry and the
  * per-question quorum collector in dispatch.js. Those hold open socket
  * objects and in-process timers, which are inherently tied to whichever
- * process accepted the connection. See pubsub.js for how dispatch.js fans
- * those out across instances using getClient()/setNX()/hsetnx()/hgetall()
- * below as the coordination primitives.
+ * process accepted the connection, so the backend is single-instance today:
+ * an answer that reaches a different replica than its question gets a 409.
+ * getClient()/setNX()/hsetnx()/hgetall() below are the primitives a future
+ * cross-instance fan-out would build on; no such fan-out exists yet.
  */
 
 class MemoryStore {
@@ -60,9 +61,9 @@ class MemoryStore {
     return next;
   }
 
-  // No Redis client to duplicate a pub/sub connection from — see pubsub.js's
-  // createPubSub(), which falls back to an in-process broker when this
-  // returns null, same "no Redis, no distributed anything" trade-off as
+  // No Redis client to duplicate a pub/sub connection from. A future
+  // cross-instance fan-out should fall back to an in-process broker when
+  // this returns null, same "no Redis, no distributed anything" trade-off as
   // every other feature in this file.
   getClient() {
     return null;
