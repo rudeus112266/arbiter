@@ -106,7 +106,10 @@ describe('push notification routes', () => {
     // Locally-generated VAPID keys, safe to hardcode here — this test
     // never contacts a real push service, it only proves the HTTP routes
     // are wired correctly.
+    // Anonymous ids on: these tests exercise push wiring, not auth (auth on
+    // push routes is covered in the session-auth block below).
     configured = startServer({
+      ALLOW_ANONYMOUS_WORKERS: 'true',
       VAPID_PUBLIC_KEY: 'BJqEZM7aujLbmJeZjvEvmyIRp2FaVqUQ4TUcznvLh3EY-J4rMwVv7A-hFFY4Iq0YFVMaZJ-5nQhHXrsxmUZ5B3s',
       VAPID_PRIVATE_KEY: 'XTaUZDisw_Pb4fePO4VQUg9Lb4JF4ylW0_YCRWWk_3o',
     });
@@ -293,6 +296,17 @@ describe('worker session auth over real HTTP — the /app/answer impersonation f
       });
       assert.equal(res.status, 401, JSON.stringify(body));
     }
+  });
+
+  test('push-subscribe and push-unsubscribe refuse non-address worker ids by default', async () => {
+    const sub = await fetch(`${base}/workers/w1/push-subscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: { endpoint: 'https://attacker.example/push' } }),
+    });
+    assert.equal(sub.status, 400);
+    const unsub = await fetch(`${base}/workers/w1/push-unsubscribe`, { method: 'POST' });
+    assert.equal(unsub.status, 400);
   });
 
   test('POST /billing/claim is unavailable (503) when billing is not configured', async () => {

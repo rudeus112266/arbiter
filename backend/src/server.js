@@ -541,6 +541,9 @@ app.get('/push/vapid-public-key', (req, res) => {
 
 app.post('/workers/:address/push-subscribe', rateLimited('push', byIp), async (req, res) => {
   const { subscription, categories, token } = req.body || {};
+  if (!requiresAuth(req.params.address) && !config.allowAnonymousWorkers) {
+    return res.status(400).json({ error: 'worker must be a Stellar address (G...) with a session token' });
+  }
   if (requiresAuth(req.params.address) && verifySessionToken(token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
@@ -553,6 +556,9 @@ app.post('/workers/:address/push-subscribe', rateLimited('push', byIp), async (r
 
 app.post('/workers/:address/push-unsubscribe', rateLimited('push', byIp), async (req, res) => {
   const { token } = req.body || {};
+  if (!requiresAuth(req.params.address) && !config.allowAnonymousWorkers) {
+    return res.status(400).json({ error: 'worker must be a Stellar address (G...) with a session token' });
+  }
   if (requiresAuth(req.params.address) && verifySessionToken(token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
