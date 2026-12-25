@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import pino from 'pino';
-import { REDACT_CONFIG } from '../src/logger.js';
+import { REDACT_CONFIG, scrubUrl, scrubReq } from '../src/logger.js';
 
 // Regression coverage: pino-http's default req serializer logs the full
 // request headers object, including Authorization — every admin bearer
@@ -37,4 +37,45 @@ test('other headers are logged normally — redaction is scoped, not blanket', (
   logger.info({ req: { headers: { authorization: 'Bearer secret', 'content-type': 'application/json' } } }, 'request');
 
   assert.ok(lines.join('').includes('application/json'));
+});
+
+test('session tokens and claim secrets in the query string are scrubbed from logged urls', () => {
+  const url = '/app/events?worker=GABC&token=eyJhbGciOi.secretsig&categories=a,b';
+  const out = scrubUrl(url);
+  assert.ok(!out.includes('secretsig'));
+  assert.ok(out.includes('worker=GABC'));
+  assert.ok(out.includes('token=%5Bredacted%5D'));
+  assert.ok(!scrubUrl('/?session_id=cs_test_1&claim=deadbeef').includes('deadbeef'));
+  assert.ok(!scrubUrl('/?session_id=cs_test_1&claim=deadbeef').includes('cs_test_1'));
+});
+
+test('urls without secret params are returned unchanged', () => {
+  assert.equal(scrubUrl('/health'), '/health');
+  assert.equal(scrubUrl('/oracle/abc?x=1'), '/oracle/abc?x=1');
+  assert.equal(scrubUrl(undefined), undefined);
+});
+
+test('param names are matched case-insensitively', () => {
+  assert.ok(!scrubUrl('/x?Token=abc123').includes('abc123'));
+});
+
+test('the real http logger never writes a query-string token', async () => {
+  const express = (await import('express')).default;
+  const pinoHttp = (await import('pino-http')).default;
+  const lines = [];
+  const app = express();
+  app.use(pinoHttp({ logger: pino({ redact: REDACT_CONFIG }, { write: (c) => lines.push(c) }), serializers: { req: scrubReq } }));
+  app.get('/app/events', (req, res) => res.json({ ok: req.query.token === 'tok-SECRET' }));
+  const server = app.listen(0);
+  try {
+    const { port } = server.address();
+    const body = await (await fetch(`http://127.0.0.1:${port}/app/events?worker=G1&token=tok-SECRET`)).json();
+    assert.equal(body.ok, true, 'the handler still sees the real token');
+    await new Promise((r) => setTimeout(r, 50));
+    const logged = lines.join('');
+    assert.ok(logged.includes('/app/events'), 'the request was logged');
+    assert.ok(!logged.includes('tok-SECRET'), 'the token must not appear in the log');
+  } finally {
+    server.close();
+  }
 });

@@ -25,6 +25,39 @@ import { config } from './config.js';
 // against a real pino instance without needing the app's own transport.
 export const REDACT_CONFIG = { paths: ['req.headers.authorization', 'req.headers.cookie'], censor: '[redacted]' };
 
+// Some secrets have to travel in the query string: EventSource can't send
+// an Authorization header (/app/events?token=), and Stripe's success_url
+// carries the API-key claim secret (?claim=). The default req serializer
+// logs both url and query verbatim, so scrub those params by name.
+const SECRET_QUERY_PARAMS = new Set(['token', 'claim', 'key', 'secret', 'session_id']);
+
+/** Returns url with the values of secret query params replaced. */
+export function scrubUrl(url) {
+  if (typeof url !== 'string' || !url.includes('?')) return url;
+  const [path, ...rest] = url.split('?');
+  const params = new URLSearchParams(rest.join('?'));
+  let changed = false;
+  for (const name of [...params.keys()]) {
+    if (SECRET_QUERY_PARAMS.has(name.toLowerCase())) {
+      params.set(name, '[redacted]');
+      changed = true;
+    }
+  }
+  return changed ? `${path}?${params.toString()}` : url;
+}
+
+/** pino-http req serializer wrapper: scrub url and query in place. */
+export function scrubReq(req) {
+  if (!req) return req;
+  req.url = scrubUrl(req.url);
+  if (req.query && typeof req.query === 'object') {
+    const query = { ...req.query };
+    for (const name of Object.keys(query)) if (SECRET_QUERY_PARAMS.has(name.toLowerCase())) query[name] = '[redacted]';
+    req.query = query;
+  }
+  return req;
+}
+
 export const logger = pino({
   level: config.logLevel,
   redact: REDACT_CONFIG,
@@ -41,6 +74,7 @@ export const logger = pino({
 export const httpLogger = pinoHttp({
   logger,
   genReqId: (req) => req.headers['x-request-id'] || randomUUID(),
+  serializers: { req: scrubReq },
   customLogLevel: (req, res, err) => {
     if (err || res.statusCode >= 500) return 'error';
     if (res.statusCode >= 400) return 'warn';
