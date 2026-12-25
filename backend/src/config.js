@@ -62,6 +62,12 @@ export const config = Object.freeze({
   // demos and the worker simulator only, never a real deployment.
   allowAnonymousWorkers: process.env.ALLOW_ANONYMOUS_WORKERS === 'true',
 
+  // Number of reverse-proxy hops in front of the app (Railway, Fly, Render:
+  // 1). Unset = 0 = trust none. Without it, every visitor behind the proxy
+  // has the proxy's IP and they all share one rate-limit bucket. Never set
+  // it higher than the real hop count: X-Forwarded-For is client-supplied.
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+
   // 'json' for real deployments (log aggregators parse JSON lines
   // directly); anything else pretty-prints for local dev readability.
   logFormat: process.env.LOG_FORMAT || 'pretty',
@@ -179,3 +185,12 @@ export const config = Object.freeze({
     minTopupUsd: num(process.env.MIN_TOPUP_USD, 10),
   }),
 });
+
+export function parseTrustProxy(raw) {
+  if (raw === undefined || String(raw).trim() === '') return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 5) {
+    throw new Error(`TRUST_PROXY must be a whole number of proxy hops (0-5), got "${raw}"`);
+  }
+  return n;
+}

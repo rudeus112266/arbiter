@@ -57,6 +57,8 @@ const app = express();
 // id), and req.log is available in every handler below for attaching
 // further context (questionId, workerId, etc.) to that same request's
 // trace. Placed before every other middleware so nothing is unlogged.
+if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
+
 app.use(httpLogger);
 
 // Wide open ('*') by default for local dev; set ALLOWED_ORIGINS to a
