@@ -1,3 +1,4 @@
+import './pwa.js';
 import { BACKEND_URL } from './backendUrl.js';
 
 function truncateAddress(id) {

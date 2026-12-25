@@ -1,3 +1,4 @@
+import './pwa.js';
 import {
   StellarWalletsKit,
   WalletNetwork,

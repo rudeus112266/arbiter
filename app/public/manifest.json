@@ -1,11 +1,21 @@
 {
-  "name": "Arbiter Worker Console",
+  "id": "/",
+  "name": "Arbiter",
   "short_name": "Arbiter",
-  "description": "Answer paid questions, get settled on-chain automatically.",
+  "description": "Answer paid questions or ask them, settled on Stellar.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#14141f",
   "theme_color": "#5b4cf0",
-  "icons": []
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Worker console", "url": "/" },
+    { "name": "Ask & track questions", "url": "/dashboard.html" },
+    { "name": "Leaderboard", "url": "/leaderboard.html" }
+  ]
 }
