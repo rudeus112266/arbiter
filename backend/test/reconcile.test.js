@@ -72,3 +72,34 @@ test('draftAnswer never throws without an API key, and returns null so the insta
   const result = await draftAnswer('What year did Stellar launch?', 'test-question-id');
   assert.equal(result, null);
 });
+
+import { validateConsensus } from '../src/reconcile.js';
+
+const SUBS = [
+  { workerId: 'GA_WORKER_A', answer: 'blue' },
+  { workerId: 'GA_WORKER_B', answer: 'Blue' },
+];
+
+test('validateConsensus accepts ids that actually submitted and de-duplicates them', () => {
+  const r = validateConsensus({ consensus: 'blue', confidence: 0.9, matching_worker_ids: ['GA_WORKER_A', 'GA_WORKER_B', 'GA_WORKER_A'] }, SUBS);
+  assert.deepEqual(r, { consensus: 'blue', confidence: 0.9, matchingWorkerIds: ['GA_WORKER_A', 'GA_WORKER_B'] });
+});
+
+test('validateConsensus rejects a model-named id that never submitted (injected or hallucinated payee)', () => {
+  assert.throws(
+    () => validateConsensus({ consensus: 'blue', confidence: 0.9, matching_worker_ids: ['GA_WORKER_A', 'G_ATTACKER'] }, SUBS),
+    /did not submit/,
+  );
+});
+
+test('validateConsensus rejects out-of-range or non-numeric confidence', () => {
+  for (const confidence of [7, -0.1, NaN, '0.9', undefined]) {
+    assert.throws(() => validateConsensus({ consensus: 'blue', confidence, matching_worker_ids: [] }, SUBS), /confidence/);
+  }
+});
+
+test('validateConsensus rejects a missing consensus or a non-array id list', () => {
+  assert.throws(() => validateConsensus({ consensus: '', confidence: 0.5, matching_worker_ids: [] }, SUBS), /consensus/);
+  assert.throws(() => validateConsensus({ consensus: 'x', confidence: 0.5, matching_worker_ids: 'GA_WORKER_A' }, SUBS), /array/);
+  assert.throws(() => validateConsensus(undefined, SUBS), /consensus/);
+});
