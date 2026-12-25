@@ -80,22 +80,27 @@ export function isAllowedRedirectUrl(url) {
   }
 }
 
-const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
+// Longer than the slowest delayed payment method (bank debits can take
+// several business days to report async_payment_succeeded).
+const CLAIM_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const CLAIM_LOCK_MS = 30_000;
 
-function withSessionIdParam(url) {
+function withRedirectParams(url, redirectToken) {
   // Stripe substitutes the literal {CHECKOUT_SESSION_ID}; URL() would
   // percent-encode the braces, so append it as text.
-  return `${url}${url.includes('?') ? '&' : '?'}session_id={CHECKOUT_SESSION_ID}`;
+  return `${url}${url.includes('?') ? '&' : '?'}session_id={CHECKOUT_SESSION_ID}&claim=${redirectToken}`;
 }
 
 /**
- * Creates a fresh account and a Stripe Checkout Session to fund it. No API
- * key exists yet and nothing secret goes in any URL: the caller gets a
- * one-time claimSecret in this JSON response (keep it in the page, e.g.
- * sessionStorage), Stripe redirects back with only the session id, and
- * claimApiKey() mints the key after verifying the payment. Someone who
- * sees the redirect URL (history, Referer, logs, Stripe's dashboard) has
- * the session id but not the claim secret, so they can't get the key.
+ * Creates a Stripe Checkout Session for a new account. No API key exists
+ * yet. Claiming the key later takes TWO halves that never travel together:
+ *   - claimSecret: returned only in this JSON response, to whoever started
+ *     checkout (keep it in the page, e.g. sessionStorage);
+ *   - redirectToken: only in the success redirect, i.e. in the browser of
+ *     whoever actually completed payment.
+ * A leaked redirect URL (history, Referer, logs) lacks the claimSecret; a
+ * checkout link sent to someone else to pay leaves its creator without the
+ * redirectToken. Either way the key can't be taken by a third party.
  */
 export async function createCheckoutSession(amountUsd, successUrl, cancelUrl) {
   if (!Number.isFinite(amountUsd) || amountUsd < config.billing.minTopupUsd) {
@@ -107,7 +112,7 @@ export async function createCheckoutSession(amountUsd, successUrl, cancelUrl) {
 
   const accountId = generateAccountId();
   const claimSecret = randomBytes(32).toString('hex');
-  await store.set(`account:${accountId}`, { createdAt: Date.now() });
+  const redirectToken = randomBytes(32).toString('hex');
 
   const session = await getStripe().checkout.sessions.create({
     mode: 'payment',
@@ -122,26 +127,45 @@ export async function createCheckoutSession(amountUsd, successUrl, cancelUrl) {
       },
     ],
     metadata: { accountId },
-    success_url: withSessionIdParam(successUrl),
+    success_url: withRedirectParams(successUrl, redirectToken),
     cancel_url: cancelUrl,
   });
 
-  await store.set(`apikey-claim:${session.id}`, { accountId, claimHash: hashApiKey(claimSecret) }, CLAIM_TTL_MS);
+  // The account itself is only created durably when a key is claimed, so an
+  // abandoned checkout leaves nothing behind once this record expires.
+  await store.set(
+    `apikey-claim:${session.id}`,
+    { accountId, claimHash: hashApiKey(claimSecret), redirectHash: hashApiKey(redirectToken) },
+    CLAIM_TTL_MS,
+  );
   return { checkoutUrl: session.url, sessionId: session.id, claimSecret };
 }
 
+const NOT_CLAIMABLE = 'no claimable key for this session (wrong secret, expired, or already claimed)';
+
 /**
- * One-time exchange of (Checkout session id, claimSecret) for the account's
- * API key, only after Stripe reports the session paid. The claim record is
- * consumed atomically, so the key is revealed at most once.
+ * One-time exchange of (session id, claimSecret, redirectToken) for the
+ * account's API key, only after Stripe reports the session paid. A short
+ * lock serializes concurrent claims; the claim record is deleted only after
+ * the key is durably stored, so a crash mid-claim leaves it retryable
+ * rather than locking a paid customer out.
  */
-export async function claimApiKey(sessionId, claimSecret) {
-  if (typeof sessionId !== 'string' || !/^cs_[A-Za-z0-9_]+$/.test(sessionId) || typeof claimSecret !== 'string') {
-    throw new BillingClaimError(400, 'sessionId and claimSecret are required');
+export async function claimApiKey(sessionId, claimSecret, redirectToken) {
+  if (
+    typeof sessionId !== 'string' ||
+    !/^cs_[A-Za-z0-9_]+$/.test(sessionId) ||
+    typeof claimSecret !== 'string' ||
+    typeof redirectToken !== 'string'
+  ) {
+    throw new BillingClaimError(400, 'sessionId, claimSecret and redirectToken are required');
   }
   const claim = await store.get(`apikey-claim:${sessionId}`);
-  if (!claim || !timingSafeEqualHex(claim.claimHash, hashApiKey(claimSecret))) {
-    throw new BillingClaimError(404, 'no claimable key for this session (wrong secret, expired, or already claimed)');
+  if (
+    !claim ||
+    !timingSafeEqualHex(claim.claimHash, hashApiKey(claimSecret)) ||
+    !timingSafeEqualHex(claim.redirectHash, hashApiKey(redirectToken))
+  ) {
+    throw new BillingClaimError(404, NOT_CLAIMABLE);
   }
 
   const session = await getStripe().checkout.sessions.retrieve(sessionId);
@@ -149,14 +173,21 @@ export async function claimApiKey(sessionId, claimSecret) {
     throw new BillingClaimError(409, 'payment not completed yet — retry after checkout finishes');
   }
 
-  // Single use: only the first caller to win this flag mints a key.
-  const won = await store.setNX(`apikey-claimed:${sessionId}`, 1, CLAIM_TTL_MS);
-  if (!won) throw new BillingClaimError(404, 'no claimable key for this session (wrong secret, expired, or already claimed)');
-  await store.delete(`apikey-claim:${sessionId}`);
-
-  const rawKey = generateApiKey();
-  await store.set(`apikey:${hashApiKey(rawKey)}`, { accountId: claim.accountId });
-  return { apiKey: rawKey, accountId: claim.accountId };
+  const lockKey = `apikey-claim-lock:${sessionId}`;
+  if (!(await store.setNX(lockKey, 1, CLAIM_LOCK_MS))) {
+    throw new BillingClaimError(409, 'a claim for this session is already in progress — retry shortly');
+  }
+  try {
+    // Re-check under the lock: a concurrent claim may have just finished.
+    if (!(await store.get(`apikey-claim:${sessionId}`))) throw new BillingClaimError(404, NOT_CLAIMABLE);
+    const rawKey = generateApiKey();
+    await store.set(`account:${claim.accountId}`, { createdAt: Date.now() });
+    await store.set(`apikey:${hashApiKey(rawKey)}`, { accountId: claim.accountId });
+    await store.delete(`apikey-claim:${sessionId}`); // single use, only once the key exists
+    return { apiKey: rawKey, accountId: claim.accountId };
+  } finally {
+    await store.delete(lockKey).catch(() => {});
+  }
 }
 
 export class BillingClaimError extends Error {

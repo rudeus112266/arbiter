@@ -382,15 +382,16 @@ app.post('/billing/checkout', rateLimited('billing', byIp), async (req, res) => 
   }
 });
 
-// Exchanges the Checkout session id (from the success redirect) plus the
-// claimSecret returned by /billing/checkout for the account's API key —
-// once, and only after Stripe reports the session paid.
+// Exchanges the Checkout session id and redirectToken (the session_id and
+// claim params of the success redirect) plus the claimSecret returned by
+// /billing/checkout for the account's API key — once, and only after
+// Stripe reports the session paid.
 app.post('/billing/claim', rateLimited('billing', byIp), async (req, res) => {
   if (!isBillingConfigured()) return res.status(503).json({ error: 'billing not configured' });
-  const { sessionId, claimSecret } = req.body || {};
+  const { sessionId, claimSecret, redirectToken } = req.body || {};
   try {
     res.set('Cache-Control', 'no-store');
-    res.json(await claimApiKey(sessionId, claimSecret));
+    res.json(await claimApiKey(sessionId, claimSecret, redirectToken));
   } catch (err) {
     if (err instanceof BillingClaimError) return res.status(err.status).json({ error: err.message });
     req.log.error({ err }, 'billing claim failed');

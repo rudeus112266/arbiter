@@ -225,9 +225,10 @@ code) turned up 13 real issues, critical to low priority. All are fixed.
 - **The Stripe checkout put the raw API key in the success URL**, and with
   the default `ALLOWED_ORIGINS=*` that URL could point anywhere. Fixed: no
   key exists until `POST /billing/claim` exchanges the Checkout session id
-  plus a one-time `claimSecret` (returned only in the `/billing/checkout`
-  JSON response) for it, once, after Stripe reports the session paid;
-  checkout refuses to start unless origins are explicitly allowlisted.
+  plus two one-time halves — a `claimSecret` returned only in the
+  `/billing/checkout` JSON response, and a `redirectToken` only in the
+  payer's success redirect — for it, once, after Stripe reports the session
+  paid; checkout refuses to start unless origins are explicitly allowlisted.
 
 **Lower priority**
 

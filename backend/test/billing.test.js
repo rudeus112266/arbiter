@@ -14,6 +14,7 @@ import {
   setStripeClientForTests,
 } from '../src/billing.js';
 import { resolveApiKey } from '../src/apiKeyAuth.js';
+import { store } from '../src/store.js';
 import { config } from '../src/config.js';
 
 /** config.allowedOrigins is an array nested inside a frozen config object
@@ -192,6 +193,8 @@ function fakeStripe() {
   };
 }
 
+const redirectTokenOf = (fake, sessionId) => new URL(fake.sessions.get(sessionId).success_url.replace('{CHECKOUT_SESSION_ID}', 'x')).searchParams.get('claim');
+
 function withFakeStripe(fn) {
   const fake = fakeStripe();
   setStripeClientForTests(fake);
@@ -202,7 +205,8 @@ test('checkout puts only the session id placeholder in success_url — no API ke
   withFakeStripe(async (fake) => {
     const r = await createCheckoutSession(20, 'https://app.arbiter.example/billing/success', 'https://app.arbiter.example/cancel');
     const sent = fake.sessions.get(r.sessionId);
-    assert.equal(sent.success_url, 'https://app.arbiter.example/billing/success?session_id={CHECKOUT_SESSION_ID}');
+    assert.match(sent.success_url, /^https:\/\/app\.arbiter\.example\/billing\/success\?session_id=\{CHECKOUT_SESSION_ID\}&claim=[0-9a-f]{64}$/);
+    assert.ok(!sent.success_url.includes(r.claimSecret), 'claimSecret never goes in the redirect');
     assert.doesNotMatch(JSON.stringify(sent), /ak_live_/);
     assert.match(r.claimSecret, /^[0-9a-f]{64}$/);
     assert.equal(r.apiKey, undefined);
@@ -211,25 +215,60 @@ test('checkout puts only the session id placeholder in success_url — no API ke
 test('claimApiKey refuses before payment, then mints a working key exactly once', () =>
   withFakeStripe(async (fake) => {
     const r = await createCheckoutSession(20, 'https://app.arbiter.example/s', 'https://app.arbiter.example/c');
-    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret), (e) => e.status === 409);
+    const t = redirectTokenOf(fake, r.sessionId);
+    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret, t), (e) => e.status === 409);
 
     fake.sessions.get(r.sessionId).payment_status = 'paid';
-    const { apiKey, accountId } = await claimApiKey(r.sessionId, r.claimSecret);
+    const { apiKey, accountId } = await claimApiKey(r.sessionId, r.claimSecret, t);
     assert.match(apiKey, /^ak_live_/);
     assert.equal(await resolveApiKey({ get: (h) => (h === 'authorization' ? `Bearer ${apiKey}` : undefined) }), accountId);
 
-    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret), (e) => e.status === 404, 'second claim refused');
+    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret, t), (e) => e.status === 404, 'second claim refused');
   }));
 
-test('someone holding only the redirect URL (session id) cannot claim the key', () =>
+test('someone holding only the redirect URL (session id + redirect token) cannot claim the key', () =>
   withFakeStripe(async (fake) => {
     const r = await createCheckoutSession(20, 'https://app.arbiter.example/s', 'https://app.arbiter.example/c');
     fake.sessions.get(r.sessionId).payment_status = 'paid';
-    await assert.rejects(() => claimApiKey(r.sessionId, 'f'.repeat(64)), (e) => e.status === 404);
-    await assert.rejects(() => claimApiKey(r.sessionId, undefined), (e) => e.status === 400);
-    await assert.rejects(() => claimApiKey('../../etc', r.claimSecret), (e) => e.status === 400);
-    // The legitimate holder can still claim afterwards.
-    assert.match((await claimApiKey(r.sessionId, r.claimSecret)).apiKey, /^ak_live_/);
+    const t = redirectTokenOf(fake, r.sessionId);
+    await assert.rejects(() => claimApiKey(r.sessionId, 'f'.repeat(64), t), (e) => e.status === 404);
+    await assert.rejects(() => claimApiKey(r.sessionId, undefined, t), (e) => e.status === 400);
+    await assert.rejects(() => claimApiKey('../../etc', r.claimSecret, t), (e) => e.status === 400);
+    // The legitimate holder of both halves can still claim afterwards.
+    assert.match((await claimApiKey(r.sessionId, r.claimSecret, t)).apiKey, /^ak_live_/);
+  }));
+
+test('whoever created a checkout link someone else paid cannot claim without the payer\'s redirect token', () =>
+  withFakeStripe(async (fake) => {
+    const r = await createCheckoutSession(500, 'https://app.arbiter.example/s', 'https://app.arbiter.example/c');
+    fake.sessions.get(r.sessionId).payment_status = 'paid'; // victim paid
+    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret, 'a'.repeat(64)), (e) => e.status === 404);
+    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret, ''), (e) => e.status === 404);
+  }));
+
+test('a store failure while saving the key leaves the claim retryable (paid customer not locked out)', () =>
+  withFakeStripe(async (fake) => {
+    const r = await createCheckoutSession(20, 'https://app.arbiter.example/s', 'https://app.arbiter.example/c');
+    fake.sessions.get(r.sessionId).payment_status = 'paid';
+    const t = redirectTokenOf(fake, r.sessionId);
+    const realSet = store.set.bind(store);
+    store.set = async (key, ...rest) => {
+      if (key.startsWith('apikey:')) throw new Error('redis down');
+      return realSet(key, ...rest);
+    };
+    try {
+      await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret, t), /redis down/);
+    } finally {
+      store.set = realSet;
+    }
+    assert.match((await claimApiKey(r.sessionId, r.claimSecret, t)).apiKey, /^ak_live_/);
+  }));
+
+test('an abandoned checkout creates no durable account record', () =>
+  withFakeStripe(async () => {
+    const r = await createCheckoutSession(20, 'https://app.arbiter.example/s', 'https://app.arbiter.example/c');
+    const claim = await store.get(`apikey-claim:${r.sessionId}`);
+    assert.equal(await store.get(`account:${claim.accountId}`), null);
   }));
 
 test('handleStripeWebhook does not credit a completed-but-unpaid session, and credits on async_payment_succeeded', async () => {
