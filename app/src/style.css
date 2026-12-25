@@ -396,3 +396,67 @@ fieldset label {
   padding: 0.2rem 0;
   border-bottom: 1px dashed var(--border);
 }
+
+/* ---- Phone layout (installable app) ------------------------------------ */
+/* Stellar addresses are 56 unbroken characters: without this they set the
+   width of their flex row and push buttons off a phone screen. */
+.row > * {
+  min-width: 0;
+}
+#worker-address,
+.address,
+code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+#panel-backup .row input {
+  min-width: 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+/* viewport-fit=cover lets the page draw under the notch (e.g. landscape);
+   keep content clear of the notch and home indicator. */
+@supports (padding: env(safe-area-inset-top)) {
+  body {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}
+
+@media (max-width: 600px) {
+  button,
+  [role='button'] {
+    min-height: 44px;
+  }
+  input,
+  select,
+  textarea {
+    min-height: 44px;
+    font-size: 16px; /* below 16px iOS Safari zooms the page on focus */
+  }
+  header .sub a {
+    display: inline-block;
+    padding: 12px 10px 12px 0;
+  }
+  button.secondary {
+    margin-left: 0;
+  }
+  .row {
+    flex-wrap: wrap;
+  }
+  #panel-backup .row input {
+    flex-basis: 100%;
+  }
+  .leaderboard-table th,
+  .leaderboard-table td {
+    padding: 0.5rem 0.4rem;
+  }
+}
+
