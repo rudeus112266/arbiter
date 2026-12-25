@@ -1,4 +1,4 @@
-import { Horizon, TransactionBuilder, Operation, Asset, BASE_FEE, Address, xdr, nativeToScVal } from '@stellar/stellar-sdk';
+import { Horizon, TransactionBuilder, Operation, Asset, BASE_FEE, Address, xdr, nativeToScVal, StrKey } from '@stellar/stellar-sdk';
 import { config } from './config.js';
 import { getAdminKeypair, u64Arg, addressArg } from './stellarClient.js';
 import { withRetry } from './retry.js';
@@ -16,6 +16,15 @@ export function getHorizon() {
     horizonServer = new Horizon.Server(config.horizonUrl, { allowHttp: config.horizonUrl.startsWith('http://') });
   }
   return horizonServer;
+}
+
+/** A request that fails a sponsorship shape check — the caller's fault
+ * (HTTP 400), as opposed to a Horizon/network failure. */
+export class SponsorValidationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SponsorValidationError';
+  }
 }
 
 function usdcAsset() {
@@ -47,9 +56,53 @@ export async function buildSponsoredOnboardTx(workerAddress) {
   return tx.toXDR();
 }
 
+// buildSponsoredOnboardTx sets BASE_FEE per op (4 ops). Allow headroom for
+// surge pricing, but never an arbitrary fee paid from the platform account.
+const MAX_ONBOARD_FEE_STROOPS = 4 * Number(BASE_FEE) * 10;
+
+/**
+ * The platform signature on an onboarding tx authorizes everything in it
+ * whose source is the platform account, so the platform may only ever sign
+ * the exact sponsored-reserves sandwich buildSponsoredOnboardTx() produces:
+ * same source, same four operations in the same order, one worker address
+ * throughout, the configured USDC asset, a zero starting balance, a bounded
+ * fee and an expiry. Anything else is rejected before the key is touched.
+ */
+export function assertOnboardTxShape(tx, platformPublicKey) {
+  const fail = (why) => {
+    throw new SponsorValidationError(`onboard: ${why}`);
+  };
+  if (!tx || tx.innerTransaction || !Array.isArray(tx.operations)) fail('expected a plain (non fee-bump) transaction');
+  if (tx.source !== platformPublicKey) fail('transaction source must be the platform account');
+  if (Number(tx.fee) > MAX_ONBOARD_FEE_STROOPS) fail(`fee exceeds ${MAX_ONBOARD_FEE_STROOPS} stroops`);
+  if (!tx.timeBounds || Number(tx.timeBounds.maxTime) === 0) fail('transaction must expire (timebounds maxTime required)');
+  if (tx.memo && tx.memo.type !== 'none') fail('memo not allowed');
+
+  const ops = tx.operations;
+  const expected = ['beginSponsoringFutureReserves', 'createAccount', 'changeTrust', 'endSponsoringFutureReserves'];
+  if (ops.length !== expected.length || ops.some((op, i) => op.type !== expected[i])) {
+    fail(`operations must be exactly ${expected.join(', ')}`);
+  }
+  const [begin, create, trust, end] = ops;
+  const worker = begin.sponsoredId;
+  if (!StrKey.isValidEd25519PublicKey(worker) || worker === platformPublicKey) fail('invalid worker address');
+  const platformSourced = (op) => op.source === undefined || op.source === platformPublicKey;
+  if (!platformSourced(begin) || !platformSourced(create)) fail('sponsor operations must be sourced by the platform');
+  if (create.destination !== worker || Number(create.startingBalance) !== 0) fail('createAccount must create the sponsored worker with a zero balance');
+  if (trust.source !== worker || !(trust.line instanceof Asset) || !trust.line.equals(usdcAsset())) fail('changeTrust must add the USDC trustline on the worker account');
+  if (end.source !== worker) fail('endSponsoringFutureReserves must be sourced by the worker');
+  return worker;
+}
+
 export async function finalizeSponsoredOnboardTx(workerSignedXdr) {
+  let tx;
+  try {
+    tx = TransactionBuilder.fromXDR(workerSignedXdr, config.networkPassphrase);
+  } catch {
+    throw new SponsorValidationError('onboard: xdr is not a valid transaction');
+  }
   const admin = getAdminKeypair();
-  const tx = TransactionBuilder.fromXDR(workerSignedXdr, config.networkPassphrase);
+  assertOnboardTxShape(tx, admin.publicKey());
   tx.sign(admin);
   const res = await withRetry(() => getHorizon().submitTransaction(tx), {
     ...HORIZON_RETRY_OPTS,

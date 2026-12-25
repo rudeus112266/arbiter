@@ -20,6 +20,7 @@ import { requiresAuth, buildChallengeXdr, verifyChallengeAndIssueSession, verify
 import {
   buildSponsoredOnboardTx,
   finalizeSponsoredOnboardTx,
+  SponsorValidationError,
   feeBumpSubmitPayment,
   feeBumpStake,
   feeBumpWithdraw,
@@ -403,6 +404,10 @@ app.post('/sponsor/onboard/submit', rateLimited('sponsor', byIp), async (req, re
     const result = await finalizeSponsoredOnboardTx(xdr);
     res.json(result);
   } catch (err) {
+    if (err instanceof SponsorValidationError) {
+      req.log.warn({ err: err.message }, 'sponsor onboard/submit rejected');
+      return res.status(400).json({ error: err.message });
+    }
     req.log.error({ err }, 'sponsor onboard/submit failed');
     res.status(500).json({ error: err.message });
   }
