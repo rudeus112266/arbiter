@@ -57,6 +57,11 @@ export const config = Object.freeze({
   // (wide open) for local dev — lock this down for any real deployment.
   allowedOrigins: (process.env.ALLOWED_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean),
 
+  // Worker ids that aren't Stellar addresses (e.g. "w1") skip session auth
+  // entirely, so they're refused unless this is explicitly on — local
+  // demos and the worker simulator only, never a real deployment.
+  allowAnonymousWorkers: process.env.ALLOW_ANONYMOUS_WORKERS === 'true',
+
   // 'json' for real deployments (log aggregators parse JSON lines
   // directly); anything else pretty-prints for local dev readability.
   logFormat: process.env.LOG_FORMAT || 'pretty',

@@ -252,3 +252,30 @@ test('isEstablishedWorker becomes true once a worker crosses the configured answ
   await recordOutcome(workerId, true);
   assert.equal(await isEstablishedWorker(workerId), true);
 });
+
+test('an online worker who was not sent the question cannot answer it or fill its quorum', async () => {
+  const invitedRes = fakeRes();
+  registerWorker('worker-invited', invitedRes, ['weather']);
+  const outsiderRes = fakeRes();
+  registerWorker('worker-outsider', outsiderRes, ['finance']);
+
+  const collected = dispatchAndCollect('q-invite-1', 'Will it rain?', { quorumSize: 1, timeoutMs: 300, category: 'weather' });
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(submitAnswer('q-invite-1', 'worker-outsider', 'yes'), false, 'outsider rejected');
+  assert.equal(submitAnswer('q-invite-1', 'never-connected', 'yes'), false, 'unknown id rejected');
+  assert.equal(submitAnswer('q-invite-1', 'worker-invited', 'no'), true, 'invited worker accepted');
+
+  const submissions = await collected;
+  assert.deepEqual(submissions.map((s) => s.workerId), ['worker-invited']);
+  unregisterWorker('worker-invited');
+  unregisterWorker('worker-outsider');
+});
+
+test('answers sent before the broadcast has recorded its recipients are rejected', () => {
+  registerWorker('worker-early', fakeRes(), []);
+  dispatchAndCollect('q-invite-2', 'Q?', { quorumSize: 1, timeoutMs: 50 });
+  // Synchronously, before broadcast's async target selection has run.
+  assert.equal(submitAnswer('q-invite-2', 'worker-early', 'x'), false);
+  unregisterWorker('worker-early');
+});

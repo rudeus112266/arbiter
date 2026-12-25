@@ -566,6 +566,9 @@ app.get('/app/events', async (req, res) => {
   const workerId = req.query.worker;
   if (!workerId) return res.status(400).json({ error: 'worker query param is required' });
 
+  if (!requiresAuth(workerId) && !config.allowAnonymousWorkers) {
+    return res.status(400).json({ error: 'worker must be a Stellar address (G...) with a session token — see POST /workers/:address/session' });
+  }
   if (requiresAuth(workerId) && verifySessionToken(req.query.token) !== workerId) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
@@ -608,6 +611,9 @@ app.post('/app/answer', rateLimited('answer', byIp), (req, res) => {
   }
   if (answer.length > config.maxAnswerLength) {
     return res.status(400).json({ error: `answer must be at most ${config.maxAnswerLength} characters` });
+  }
+  if (!requiresAuth(workerId) && !config.allowAnonymousWorkers) {
+    return res.status(400).json({ error: 'workerId must be a Stellar address (G...) with a session token — see POST /workers/:address/session' });
   }
   if (requiresAuth(workerId) && verifySessionToken(token) !== workerId) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });

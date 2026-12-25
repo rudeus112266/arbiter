@@ -799,6 +799,7 @@ cd demo-agent && npm install
 cp .env.example .env
 node sandbox-ask.js "What year did Stellar launch?"   # zero setup, no wallet needed
 node ask.js "What is the capital of France?"
+# anonymous ids like w1 only work if the backend runs with ALLOW_ANONYMOUS_WORKERS=true (local only)
 WORKER_ID=w1 WORKER_ANSWER=Paris node worker-sim.js
 # staking + auto-withdraw demo (needs a funded WORKER_SECRET):
 WORKER_SECRET=S... DO_STAKE=true AUTO_WITHDRAW=true node worker-sim.js

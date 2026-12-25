@@ -284,13 +284,18 @@ describe('worker session auth over real HTTP — the /app/answer impersonation f
     assert.equal(res.status, 409);
   });
 
-  test('the plain test-string workerId convenience still works with no token at all (backward compatible)', async () => {
+  test('a non-address workerId (no session possible) is refused by default on /app/answer', async () => {
     const res = await fetch(`${base}/app/answer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ questionId: 'no-such-question', workerId: 'demo-worker-1', answer: 'hi' }),
     });
-    assert.equal(res.status, 409); // reaches real logic, not blocked by auth
+    assert.equal(res.status, 400);
+  });
+
+  test('a non-address worker id is refused by default on GET /app/events', async () => {
+    const res = await fetch(`${base}/app/events?worker=w1`);
+    assert.equal(res.status, 400);
   });
 
   test('POST /oracle with a payerAddress but no token is rejected with 401 before touching the chain (fused metered path)', async () => {
@@ -494,6 +499,37 @@ describe('POST /oracle rate limiting', () => {
       results.push(res.status);
     }
     assert.deepEqual(results, [402, 402, 402, 429, 429]);
+  });
+});
+
+describe('ALLOW_ANONYMOUS_WORKERS=true (local demo / worker-sim only)', () => {
+  let server;
+  let base;
+
+  before(async () => {
+    server = startServer({ ALLOW_ANONYMOUS_WORKERS: 'true' });
+    await server.ready;
+    base = `http://localhost:${server.port}`;
+  });
+
+  after(() => server.child.kill());
+
+  test('a plain test-string workerId reaches the answer logic without a token', async () => {
+    const res = await fetch(`${base}/app/answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ questionId: 'no-such-question', workerId: 'demo-worker-1', answer: 'hi' }),
+    });
+    assert.equal(res.status, 409); // reaches real logic, not blocked by auth
+  });
+
+  test('address-format worker ids still need a session even with the flag on', async () => {
+    const res = await fetch(`${base}/app/answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ questionId: 'q', workerId: Keypair.random().publicKey(), answer: 'hi' }),
+    });
+    assert.equal(res.status, 401);
   });
 });
 

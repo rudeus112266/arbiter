@@ -163,18 +163,25 @@ async function selectTargets(category, { preferEstablished = false, quorumSize =
   return established.length >= quorumSize ? established : pool;
 }
 
-export async function broadcast(questionId, questionText, { category, quorumSize, expiresInMs, preferEstablished } = {}) {
+export async function broadcast(questionId, questionText, { category, quorumSize, expiresInMs, preferEstablished, onInvited } = {}) {
   const payload = { questionId: questionId.toString(), question: questionText, quorumSize, expiresInMs };
   const targets = await selectTargets(category, { preferEstablished, quorumSize });
+  const onlineIds = new Set(targets.map(([id]) => id));
+  const usePush = expiresInMs >= config.push.minTimeoutForPushMs;
+  const offlineEligible = usePush ? getPushEligibleWorkerIds(category).filter((id) => !onlineIds.has(id)) : [];
+
+  // Record who was actually sent this question BEFORE anyone can see it, so
+  // submitAnswer() only accepts answers from invited workers — otherwise
+  // any id could answer any open question and fill its quorum.
+  onInvited?.(new Set([...onlineIds, ...offlineEligible]));
+
   for (const [, w] of targets) writeSse(w.res, 'question', payload);
 
   // Supplement SSE with push notifications for workers who are eligible
   // but not currently connected — only when the timeout window realistically
   // allows time to notice, tap, and load before the quorum closes (see
   // push.js for the honest tradeoff; short-timeout tiers skip this).
-  if (expiresInMs >= config.push.minTimeoutForPushMs) {
-    const onlineIds = new Set(targets.map(([id]) => id));
-    const offlineEligible = getPushEligibleWorkerIds(category).filter((id) => !onlineIds.has(id));
+  if (usePush) {
     for (const workerId of offlineEligible) {
       notifyWorker(workerId, {
         title: 'New question on Arbiter',
@@ -298,7 +305,7 @@ export function getSmoothedOnlineWorkerCount() {
 export function dispatchAndCollect(questionId, questionText, { quorumSize, timeoutMs, category, preferEstablished } = {}) {
   const qid = questionId.toString();
   return new Promise((resolvePromise) => {
-    const state = { submissions: new Map(), quorumSize, finished: false };
+    const state = { submissions: new Map(), quorumSize, finished: false, invited: null };
     collectors.set(qid, state);
 
     const timer = setTimeout(finish, timeoutMs);
@@ -315,7 +322,10 @@ export function dispatchAndCollect(questionId, questionText, { quorumSize, timeo
     }
     state.finish = finish;
 
-    broadcast(questionId, questionText, { category, quorumSize, expiresInMs: timeoutMs, preferEstablished }).catch((err) => {
+    const onInvited = (ids) => {
+      state.invited = ids;
+    };
+    broadcast(questionId, questionText, { category, quorumSize, expiresInMs: timeoutMs, preferEstablished, onInvited }).catch((err) => {
       jobLogger(questionId).error({ err }, 'broadcast failed');
     });
   });
@@ -329,6 +339,8 @@ async function annotateEstablished(submissions) {
 export function submitAnswer(questionId, workerId, answer) {
   const state = collectors.get(questionId.toString());
   if (!state || state.finished) return false;
+  // Not yet broadcast, or this worker was never sent the question.
+  if (!state.invited || !state.invited.has(workerId)) return false;
   if (state.submissions.has(workerId)) return false;
   state.submissions.set(workerId, answer);
   if (state.submissions.size >= state.quorumSize) state.finish();
