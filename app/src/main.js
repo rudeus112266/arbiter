@@ -15,6 +15,7 @@ import { stroopsFromUsdcInput } from './units.js';
 import { initBankWithdraw } from './anchor.js';
 
 import { BACKEND_URL } from './backendUrl.js';
+import { pollUntil } from './pollUntil.js';
 const HORIZON_URL = import.meta.env.VITE_HORIZON_URL || 'https://horizon-testnet.stellar.org';
 const USDC_ASSET_CODE = import.meta.env.VITE_USDC_ASSET_CODE || 'USDC';
 
@@ -234,7 +235,17 @@ el.btnOnboard.addEventListener('click', async () => {
     showPanel('online');
     refreshEarnings();
   } catch (err) {
-    log(`Onboarding failed: ${err.message}`);
+    // The submit can time out on our side yet still land on-chain. Check the
+    // chain before telling the user to retry: a second attempt can never
+    // succeed once the account exists, so "try again" would be a dead end.
+    log('Onboarding reply didn\'t arrive — checking the network to see if it went through…');
+    if (await pollUntil(() => hasUsdcTrustline(state.address))) {
+      log('Onboarded — your account and USDC trustline are on-chain.');
+      showPanel('online');
+      refreshEarnings();
+    } else {
+      log(`Onboarding failed: ${err.message}`);
+    }
   } finally {
     el.btnOnboard.disabled = false;
   }
