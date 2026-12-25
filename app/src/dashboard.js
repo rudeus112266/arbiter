@@ -12,6 +12,7 @@ import {
 import { createOrLoadLocalWallet } from './localWallet.js';
 
 import { BACKEND_URL } from './backendUrl.js';
+import { askSandbox } from './sandboxAsk.js';
 
 // Same hand-picked module list as the worker console — see main.js.
 const kit = new StellarWalletsKit({
@@ -188,4 +189,34 @@ function describeStatus(q) {
   if (q.status !== 'settled') return { label: 'in progress', cls: 'badge-pending' };
   if (q.outcome === 'resolved') return { label: 'resolved', cls: 'badge-resolved' };
   return { label: 'refunded', cls: 'badge-refunded' };
+}
+
+// --- Free sandbox ask (works with no wallet, e.g. on a phone) -------------
+const askForm = document.getElementById('ask-form');
+if (askForm) {
+  const askInput = document.getElementById('ask-input');
+  const askSubmit = document.getElementById('ask-submit');
+  const askStatus = document.getElementById('ask-status');
+  const askAnswer = document.getElementById('ask-answer');
+  askForm.addEventListener('submit', async (evt) => {
+    evt.preventDefault();
+    askSubmit.disabled = true;
+    askAnswer.classList.add('hidden');
+    askAnswer.textContent = '';
+    askStatus.textContent = 'Sending to the sandbox…';
+    try {
+      const r = await askSandbox(askInput.value, { base: BACKEND_URL, onProgress: (m) => { askStatus.textContent = m; } });
+      if (r.outcome === 'resolved') {
+        askStatus.textContent = `Resolved (sandbox) · confidence ${r.confidence}`;
+        askAnswer.textContent = r.answer;
+        askAnswer.classList.remove('hidden');
+      } else {
+        askStatus.textContent = `Refunded (sandbox) · ${r.reason || 'no consensus'}`;
+      }
+    } catch (err) {
+      askStatus.textContent = `Couldn't get an answer: ${err.message}`;
+    } finally {
+      askSubmit.disabled = false;
+    }
+  });
 }

@@ -26,6 +26,18 @@
         </p>
       </header>
 
+      <section id="panel-ask" class="panel">
+        <h2>Ask a question <span class="tag">free sandbox</span></h2>
+        <p class="muted small">No wallet or payment: sandbox workers answer and nothing settles on-chain.</p>
+        <form id="ask-form" class="ask-form">
+          <label for="ask-input" class="visually-hidden">Your question</label>
+          <textarea id="ask-input" rows="3" maxlength="2000" placeholder="e.g. What year did Stellar launch?" required></textarea>
+          <button id="ask-submit" type="submit">Ask</button>
+        </form>
+        <p id="ask-status" class="muted small" role="status" aria-live="polite"></p>
+        <p id="ask-answer" class="ask-answer hidden"></p>
+      </section>
+
       <section id="panel-connect" class="panel">
         <button id="btn-connect">Connect wallet</button>
         <button id="btn-quick-start" class="secondary">Quick start (no extension needed)</button>
