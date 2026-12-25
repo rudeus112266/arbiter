@@ -284,6 +284,17 @@ describe('worker session auth over real HTTP — the /app/answer impersonation f
     assert.equal(res.status, 409);
   });
 
+  test('POST /anchor/report with no address and no token is rejected (null must not equal null)', async () => {
+    for (const body of [{ address: null, kind: 'kyc', status: 'approved' }, { kind: 'kyc', status: 'approved' }, { address: 'w1', kind: 'kyc' }]) {
+      const res = await fetch(`${base}/anchor/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 401, JSON.stringify(body));
+    }
+  });
+
   test('POST /billing/claim is unavailable (503) when billing is not configured', async () => {
     const res = await fetch(`${base}/billing/claim`, {
       method: 'POST',

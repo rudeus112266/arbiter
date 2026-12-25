@@ -713,7 +713,9 @@ app.get('/anchor/config', async (req, res) => {
 
 app.post('/anchor/report', rateLimited('push', byIp), async (req, res) => {
   const { address, token, kind, status, amount, assetCode, anchorTransactionId, tier } = req.body || {};
-  if (verifySessionToken(token) !== address) {
+  // requiresAuth() is the Stellar-address check: without it, a missing
+  // address and a missing token are both null and would compare equal.
+  if (!requiresAuth(address) || verifySessionToken(token) !== address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session or /workers/:address/session' });
   }
 
