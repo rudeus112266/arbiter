@@ -138,7 +138,15 @@ export function validateConsensus(input, submissions) {
   if (unknown.length > 0) {
     throw new Error(`reconcile: model named ${unknown.length} worker id(s) that did not submit to this question`);
   }
-  return { consensus, confidence, matchingWorkerIds: [...new Set(ids)] };
+  const unique = [...new Set(ids)];
+  // Only a strict majority of the real submitters can be credited. One
+  // worker (e.g. one whose answer carries an injected instruction) can never
+  // get itself paid over the rest; a split with no majority falls back to
+  // the deterministic vote instead.
+  if (unique.length * 2 <= submitted.size) {
+    throw new Error('reconcile: matching_worker_ids must be a strict majority of submitters');
+  }
+  return { consensus, confidence, matchingWorkerIds: unique };
 }
 
 const REPORT_DRAFT_TOOL = {
