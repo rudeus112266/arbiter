@@ -409,7 +409,7 @@ app.post('/sponsor/onboard/submit', rateLimited('sponsor', byIp), async (req, re
       return res.status(400).json({ error: err.message });
     }
     req.log.error({ err }, 'sponsor onboard/submit failed');
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'onboarding submission failed — try again shortly' });
   }
 });
 

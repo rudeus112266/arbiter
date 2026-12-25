@@ -2,6 +2,7 @@ import { Horizon, TransactionBuilder, Operation, Asset, BASE_FEE, Address, xdr, 
 import { config } from './config.js';
 import { getAdminKeypair, u64Arg, addressArg } from './stellarClient.js';
 import { withRetry } from './retry.js';
+import { store } from './store.js';
 
 // Horizon submission is safe to retry as a whole: a resubmission of the
 // same already-signed transaction either succeeds once or comes back with
@@ -50,15 +51,22 @@ export async function buildSponsoredOnboardTx(workerAddress) {
     .addOperation(Operation.createAccount({ destination: workerAddress, startingBalance: '0' }))
     .addOperation(Operation.changeTrust({ asset: usdcAsset(), source: workerAddress }))
     .addOperation(Operation.endSponsoringFutureReserves({ source: workerAddress }))
-    .setTimeout(180)
+    .setTimeout(ONBOARD_TX_TIMEOUT_S)
     .build();
 
+  // Remember exactly what we built, so finalize only ever co-signs a tx this
+  // server produced for this worker — not merely one with the right shape.
+  // The hash covers the whole tx body (source, seq, fee, ops, preconditions)
+  // and not signatures, so the worker's signature doesn't change it.
+  await store.set(onboardKey(tx.hash()), workerAddress, (ONBOARD_TX_TIMEOUT_S + 30) * 1000);
   return tx.toXDR();
 }
 
 // buildSponsoredOnboardTx sets BASE_FEE per op (4 ops). Allow headroom for
 // surge pricing, but never an arbitrary fee paid from the platform account.
 const MAX_ONBOARD_FEE_STROOPS = 4 * Number(BASE_FEE) * 10;
+const ONBOARD_TX_TIMEOUT_S = 180;
+const onboardKey = (hash) => `onboard-tx:${hash.toString('hex')}`;
 
 /**
  * The platform signature on an onboarding tx authorizes everything in it
@@ -76,6 +84,7 @@ export function assertOnboardTxShape(tx, platformPublicKey) {
   if (tx.source !== platformPublicKey) fail('transaction source must be the platform account');
   if (Number(tx.fee) > MAX_ONBOARD_FEE_STROOPS) fail(`fee exceeds ${MAX_ONBOARD_FEE_STROOPS} stroops`);
   if (!tx.timeBounds || Number(tx.timeBounds.maxTime) === 0) fail('transaction must expire (timebounds maxTime required)');
+  if (Number(tx.timeBounds.maxTime) > Math.floor(Date.now() / 1000) + ONBOARD_TX_TIMEOUT_S + 60) fail('transaction expiry is too far in the future');
   if (tx.memo && tx.memo.type !== 'none') fail('memo not allowed');
 
   const ops = tx.operations;
@@ -102,7 +111,12 @@ export async function finalizeSponsoredOnboardTx(workerSignedXdr) {
     throw new SponsorValidationError('onboard: xdr is not a valid transaction');
   }
   const admin = getAdminKeypair();
-  assertOnboardTxShape(tx, admin.publicKey());
+  const worker = assertOnboardTxShape(tx, admin.publicKey());
+  const key = onboardKey(tx.hash());
+  if ((await store.get(key)) !== worker) {
+    throw new SponsorValidationError('onboard: transaction was not built by this server for this worker, or has expired — call /sponsor/onboard/build again');
+  }
+  await store.delete(key); // single use
   tx.sign(admin);
   const res = await withRetry(() => getHorizon().submitTransaction(tx), {
     ...HORIZON_RETRY_OPTS,

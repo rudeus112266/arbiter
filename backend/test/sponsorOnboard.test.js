@@ -6,6 +6,7 @@ import { Keypair, TransactionBuilder, Operation, Asset, Account, BASE_FEE, Memo,
 import { assertOnboardTxShape, finalizeSponsoredOnboardTx, SponsorValidationError } from '../src/sponsor.js';
 import { config } from '../src/config.js';
 import { getAdminKeypair } from '../src/stellarClient.js';
+import { store } from '../src/store.js';
 
 const platform = getAdminKeypair();
 const usdc = new Asset(config.usdc.code, config.usdc.issuer);
@@ -121,8 +122,32 @@ test('finalizeSponsoredOnboardTx refuses garbage XDR with a validation error, no
   await assert.rejects(() => finalizeSponsoredOnboardTx('not-xdr'), SponsorValidationError);
 });
 
-test('a well-formed onboarding tx gets past validation and only then reaches Horizon', async () => {
-  // Horizon points at a closed port, so reaching the network shows up as a
-  // non-validation error. That proves validation passed for the good shape.
-  await assert.rejects(() => finalizeSponsoredOnboardTx(buildOnboard().toXDR()), (err) => !(err instanceof SponsorValidationError));
+test('a correctly-shaped tx this server never built is refused (no co-signing arbitrary sandwiches)', async () => {
+  await assert.rejects(() => finalizeSponsoredOnboardTx(buildOnboard().toXDR()), (err) => err instanceof SponsorValidationError && /not built by this server/.test(err.message));
+});
+
+test('an expiry far beyond the build timeout is refused', () => {
+  rejects(buildOnboard({ timeout: 86_400 }), /too far in the future/);
+});
+
+/** Records a tx the way buildSponsoredOnboardTx does, for finalize tests. */
+async function remember(tx, worker) {
+  await store.set(`onboard-tx:${tx.hash().toString('hex')}`, worker, 60_000);
+}
+
+test('a built tx registered for a DIFFERENT worker is refused', async () => {
+  const worker = Keypair.random().publicKey();
+  const tx = buildOnboard({ worker });
+  await remember(tx, Keypair.random().publicKey());
+  await assert.rejects(() => finalizeSponsoredOnboardTx(tx.toXDR()), SponsorValidationError);
+});
+
+test('a tx this server built passes validation once, then is single-use', async () => {
+  const worker = Keypair.random().publicKey();
+  const tx = buildOnboard({ worker });
+  await remember(tx, worker);
+  // Horizon points at a closed port, so getting past validation shows up as
+  // a non-validation (network) error.
+  await assert.rejects(() => finalizeSponsoredOnboardTx(tx.toXDR()), (err) => !(err instanceof SponsorValidationError));
+  await assert.rejects(() => finalizeSponsoredOnboardTx(tx.toXDR()), SponsorValidationError);
 });
