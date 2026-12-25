@@ -1,4 +1,4 @@
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000';
+import { BACKEND_URL } from './backendUrl.js';
 const TOKEN_KEY = 'arbiter-admin-token';
 
 function truncateAddress(id) {

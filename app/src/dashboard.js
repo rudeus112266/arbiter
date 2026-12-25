@@ -10,7 +10,7 @@ import {
 } from '@creit.tech/stellar-wallets-kit';
 import { createOrLoadLocalWallet } from './localWallet.js';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000';
+import { BACKEND_URL } from './backendUrl.js';
 
 // Same hand-picked module list as the worker console — see main.js.
 const kit = new StellarWalletsKit({

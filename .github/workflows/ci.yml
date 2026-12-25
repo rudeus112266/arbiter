@@ -74,6 +74,8 @@ jobs:
       # exact match and failed on it in practice; npm install tolerates it.
       - run: npm install --no-audit --no-fund
         working-directory: app
+      - run: npm test
+        working-directory: app
       - run: npm run build
         working-directory: app
       - name: Dependency audit (fails only on high/critical)

@@ -1,4 +1,4 @@
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000';
+import { BACKEND_URL } from './backendUrl.js';
 
 function truncateAddress(id) {
   if (id.length <= 16 || !id.startsWith('G')) return id;
