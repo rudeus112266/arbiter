@@ -284,6 +284,15 @@ describe('worker session auth over real HTTP — the /app/answer impersonation f
     assert.equal(res.status, 409);
   });
 
+  test('POST /billing/claim is unavailable (503) when billing is not configured', async () => {
+    const res = await fetch(`${base}/billing/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'cs_test_x', claimSecret: 'x' }),
+    });
+    assert.equal(res.status, 503);
+  });
+
   test('a non-address workerId (no session possible) is refused by default on /app/answer', async () => {
     const res = await fetch(`${base}/app/answer`, {
       method: 'POST',

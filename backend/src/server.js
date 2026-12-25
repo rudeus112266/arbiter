@@ -38,7 +38,16 @@ import { listTransactions, listWorkers, listPayers, getTreasury, getFeeRevenue, 
 import { getAnchorConfig, isAnchorConfigured } from './anchorClient.js';
 import { recordAnchorTransaction, recordAnchorKyc } from './anchorRecords.js';
 import { resolveApiKey } from './apiKeyAuth.js';
-import { isBillingConfigured, createCheckoutSession, handleStripeWebhook, getCreditBalanceStroops, reserveCredit, settleReservation } from './billing.js';
+import {
+  isBillingConfigured,
+  createCheckoutSession,
+  claimApiKey,
+  BillingClaimError,
+  handleStripeWebhook,
+  getCreditBalanceStroops,
+  reserveCredit,
+  settleReservation,
+} from './billing.js';
 import { logger, httpLogger } from './logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -370,6 +379,22 @@ app.post('/billing/checkout', rateLimited('billing', byIp), async (req, res) => 
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message || 'failed to create checkout session' });
+  }
+});
+
+// Exchanges the Checkout session id (from the success redirect) plus the
+// claimSecret returned by /billing/checkout for the account's API key —
+// once, and only after Stripe reports the session paid.
+app.post('/billing/claim', rateLimited('billing', byIp), async (req, res) => {
+  if (!isBillingConfigured()) return res.status(503).json({ error: 'billing not configured' });
+  const { sessionId, claimSecret } = req.body || {};
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await claimApiKey(sessionId, claimSecret));
+  } catch (err) {
+    if (err instanceof BillingClaimError) return res.status(err.status).json({ error: err.message });
+    req.log.error({ err }, 'billing claim failed');
+    res.status(500).json({ error: 'failed to claim API key' });
   }
 });
 

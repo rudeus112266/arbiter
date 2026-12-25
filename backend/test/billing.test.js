@@ -10,7 +10,10 @@ import {
   handleStripeWebhook,
   isAllowedRedirectUrl,
   createCheckoutSession,
+  claimApiKey,
+  setStripeClientForTests,
 } from '../src/billing.js';
+import { resolveApiKey } from '../src/apiKeyAuth.js';
 import { config } from '../src/config.js';
 
 /** config.allowedOrigins is an array nested inside a frozen config object
@@ -51,7 +54,7 @@ function checkoutCompletedEvent({ eventId, accountId, amountCents }) {
   return {
     id: eventId,
     type: 'checkout.session.completed',
-    data: { object: { id: 'cs_test_1', amount_total: amountCents, metadata: { accountId } } },
+    data: { object: { id: 'cs_test_1', amount_total: amountCents, payment_status: 'paid', metadata: { accountId } } },
   };
 }
 
@@ -126,9 +129,20 @@ test('handleStripeWebhook ignores event types other than checkout.session.comple
 // could point successUrl at a domain they control and have Stripe hand
 // the key straight to them once a real payer completed checkout.
 
-test('isAllowedRedirectUrl allows any origin when ALLOWED_ORIGINS is wide open (the default)', () =>
+test('isAllowedRedirectUrl refuses every redirect when ALLOWED_ORIGINS is wide open (the dev default)', () =>
   withAllowedOrigins(['*'], () => {
-    assert.equal(isAllowedRedirectUrl('https://anything.example.com/success'), true);
+    assert.equal(isAllowedRedirectUrl('https://anything.example.com/success'), false);
+  }));
+
+test('isAllowedRedirectUrl refuses plain http except localhost', () =>
+  withAllowedOrigins(['http://app.arbiter.example', 'http://localhost:5173'], () => {
+    assert.equal(isAllowedRedirectUrl('http://app.arbiter.example/success'), false);
+    assert.equal(isAllowedRedirectUrl('http://localhost:5173/success'), true);
+  }));
+
+test('createCheckoutSession refuses to start when ALLOWED_ORIGINS is *', () =>
+  withAllowedOrigins(['*'], async () => {
+    await assert.rejects(() => createCheckoutSession(20, 'https://a.example/s', 'https://a.example/c'), /allowed origin/);
   }));
 
 test('isAllowedRedirectUrl restricts to the configured allowlist once one is set', () =>
@@ -153,3 +167,82 @@ test('createCheckoutSession rejects a disallowed cancelUrl too, not just success
       /allowed origin/,
     );
   }));
+
+// ---- claim flow: the API key never appears in any URL ----
+
+function fakeStripe() {
+  const sessions = new Map();
+  let n = 0;
+  return {
+    sessions,
+    webhooks: Stripe.webhooks,
+    checkout: {
+      sessions: {
+        async create(params) {
+          const id = `cs_test_fake${(n += 1)}_${Math.random().toString(36).slice(2)}`;
+          const s = { id, url: `https://checkout.stripe.test/${id}`, payment_status: 'unpaid', ...params };
+          sessions.set(id, s);
+          return s;
+        },
+        async retrieve(id) {
+          return sessions.get(id);
+        },
+      },
+    },
+  };
+}
+
+function withFakeStripe(fn) {
+  const fake = fakeStripe();
+  setStripeClientForTests(fake);
+  return withAllowedOrigins(['https://app.arbiter.example'], () => fn(fake)).finally(() => setStripeClientForTests(null));
+}
+
+test('checkout puts only the session id placeholder in success_url — no API key anywhere in the redirect', () =>
+  withFakeStripe(async (fake) => {
+    const r = await createCheckoutSession(20, 'https://app.arbiter.example/billing/success', 'https://app.arbiter.example/cancel');
+    const sent = fake.sessions.get(r.sessionId);
+    assert.equal(sent.success_url, 'https://app.arbiter.example/billing/success?session_id={CHECKOUT_SESSION_ID}');
+    assert.doesNotMatch(JSON.stringify(sent), /ak_live_/);
+    assert.match(r.claimSecret, /^[0-9a-f]{64}$/);
+    assert.equal(r.apiKey, undefined);
+  }));
+
+test('claimApiKey refuses before payment, then mints a working key exactly once', () =>
+  withFakeStripe(async (fake) => {
+    const r = await createCheckoutSession(20, 'https://app.arbiter.example/s', 'https://app.arbiter.example/c');
+    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret), (e) => e.status === 409);
+
+    fake.sessions.get(r.sessionId).payment_status = 'paid';
+    const { apiKey, accountId } = await claimApiKey(r.sessionId, r.claimSecret);
+    assert.match(apiKey, /^ak_live_/);
+    assert.equal(await resolveApiKey({ get: (h) => (h === 'authorization' ? `Bearer ${apiKey}` : undefined) }), accountId);
+
+    await assert.rejects(() => claimApiKey(r.sessionId, r.claimSecret), (e) => e.status === 404, 'second claim refused');
+  }));
+
+test('someone holding only the redirect URL (session id) cannot claim the key', () =>
+  withFakeStripe(async (fake) => {
+    const r = await createCheckoutSession(20, 'https://app.arbiter.example/s', 'https://app.arbiter.example/c');
+    fake.sessions.get(r.sessionId).payment_status = 'paid';
+    await assert.rejects(() => claimApiKey(r.sessionId, 'f'.repeat(64)), (e) => e.status === 404);
+    await assert.rejects(() => claimApiKey(r.sessionId, undefined), (e) => e.status === 400);
+    await assert.rejects(() => claimApiKey('../../etc', r.claimSecret), (e) => e.status === 400);
+    // The legitimate holder can still claim afterwards.
+    assert.match((await claimApiKey(r.sessionId, r.claimSecret)).apiKey, /^ak_live_/);
+  }));
+
+test('handleStripeWebhook does not credit a completed-but-unpaid session, and credits on async_payment_succeeded', async () => {
+  const accountId = uniqueId('acct');
+  const unpaid = checkoutCompletedEvent({ eventId: uniqueId('evt'), accountId, amountCents: 500 });
+  unpaid.data.object.payment_status = 'unpaid';
+  let { payload, header } = signedEvent(unpaid);
+  await handleStripeWebhook(payload, header);
+  assert.equal(await getCreditBalanceStroops(accountId), 0);
+
+  const later = checkoutCompletedEvent({ eventId: uniqueId('evt'), accountId, amountCents: 500 });
+  later.type = 'checkout.session.async_payment_succeeded';
+  ({ payload, header } = signedEvent(later));
+  await handleStripeWebhook(payload, header);
+  assert.equal(await getCreditBalanceStroops(accountId), 500 * Number(config.billing.usdToStroops / 100n));
+});
