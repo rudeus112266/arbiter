@@ -15,7 +15,7 @@ import { logger } from './logger.js';
  * contract still says it is pending, and the contract itself rejects a second
  * settlement, so a race with a live process can never pay out twice.
  */
-const SETTLE_GRACE_MS = 120_000; // answer window is over, reconcile + settle retries fit in this
+const SETTLE_GRACE_MS = 180_000; // answer window is over, reconcile + settle retries fit in this
 const SWEEP_INTERVAL_MS = 60_000;
 const RECENT_JOBS = 500;
 

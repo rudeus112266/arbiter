@@ -36,6 +36,10 @@ export function vecOfAddresses(addresses) {
   );
 }
 
+// Four RPC round trips plus a ledger close (about 5 s). On testnet, 10 s was
+// not enough on a slow connection: a refund failed twice for no other reason.
+const ADMIN_TX_TIMEOUT_MS = 25_000;
+
 /** Builds, prepares (simulates + assembles auth/footprint), signs as the
  * platform admin, submits, and polls a contract call. Used ONLY for
  * resolve()/refund() — the backend never signs on behalf of a payer or
@@ -49,7 +53,7 @@ export function vecOfAddresses(addresses) {
  * both reject a non-Pending question, so a retry that lands after an
  * earlier attempt actually succeeded just fails harmlessly with
  * QuestionNotPending instead of double-settling anything. Bounded to 2
- * attempts / 10s each — this sits in the critical path of settling a
+ * attempts / 25s each — this sits in the critical path of settling a
  * question, so it must fail fast enough to still hit the fail-closed
  * refund fallback promptly, not retry indefinitely.
  */
@@ -80,7 +84,7 @@ async function runInvokeAsAdmin(method, scValArgs) {
       }
       return { hash: sendResult.hash, result: finalResult };
     },
-    { attempts: 2, timeoutMs: 10_000, baseDelayMs: 300, label: `invokeAsAdmin(${method})` },
+    { attempts: 2, timeoutMs: ADMIN_TX_TIMEOUT_MS, baseDelayMs: 300, label: `invokeAsAdmin(${method})` },
   );
 }
 
