@@ -10,6 +10,7 @@ import {
   checkConnectionRateLimit,
   registerWorker,
   unregisterWorker,
+  resendOpenQuestions,
   submitAnswer,
   getReputation,
 } from './dispatch.js';
@@ -704,15 +705,23 @@ app.get('/app/events', async (req, res) => {
   });
   res.flushHeaders();
 
+  // The client may have gone while the checks above were awaited; its
+  // 'close' has then already fired and would never clean this up.
+  if (res.destroyed) return;
+
+  const keepAlive = setInterval(() => {
+    if (!res.destroyed) res.write(': keep-alive\n\n');
+  }, 15_000);
+  const onGone = () => {
+    clearInterval(keepAlive);
+    unregisterWorker(workerId, res);
+  };
+  res.on('close', onGone);
+  res.on('error', onGone); // a reset socket: nothing to tell, nobody to tell it to
+
   registerWorker(workerId, res, categories);
   res.write(`event: connected\ndata: ${JSON.stringify({ workerId, categories })}\n\n`);
-
-  const keepAlive = setInterval(() => res.write(': keep-alive\n\n'), 15_000);
-
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    unregisterWorker(workerId);
-  });
+  resendOpenQuestions(workerId);
 });
 
 app.post('/app/answer', rateLimited('answer', byIp), (req, res) => {

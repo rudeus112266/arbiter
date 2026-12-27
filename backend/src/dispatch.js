@@ -44,8 +44,23 @@ export function registerWorker(workerId, res, categories = []) {
   workers.set(workerId, { res, categories: new Set(categories.map(normalizeCategory)), connectedAt: Date.now() });
 }
 
-export function unregisterWorker(workerId) {
+/** Call with the response that closed. A worker who reconnects is registered
+ * under the new connection before the old one's 'close' arrives, and that
+ * late 'close' must not take the live connection down with it. */
+export function unregisterWorker(workerId, res) {
+  if (res && workers.get(workerId)?.res !== res) return;
   workers.delete(workerId);
+}
+
+/** Re-sends whatever this worker was asked, hasn't answered, and still can:
+ * a dropped connection shouldn't cost them the question, or the payer an
+ * answer. Call once the new connection is registered. */
+export function resendOpenQuestions(workerId) {
+  for (const state of collectors.values()) {
+    if (!state.invited?.has(workerId) || state.submissions.has(workerId)) continue;
+    const expiresInMs = state.deadline - Date.now();
+    if (expiresInMs > 0) sendToWorker(workerId, 'question', { ...state.payload, expiresInMs });
+  }
 }
 
 /**
@@ -121,8 +136,22 @@ export async function isEstablishedWorker(workerId) {
   return rep.total >= config.worker.minAnswersBeforeReputationGate;
 }
 
-function writeSse(res, event, data) {
-  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+/** Writes to the worker's connection as it is NOW — it may have been
+ * replaced since the caller last looked. A dead socket is dropped rather
+ * than thrown on; the worker stays invited, so reconnecting in time still
+ * gets them the question. */
+function sendToWorker(workerId, event, data) {
+  const res = workers.get(workerId)?.res;
+  if (!res) return false;
+  try {
+    if (res.destroyed || res.writableEnded) throw new Error('connection already closed');
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    return true;
+  } catch (err) {
+    logger.warn({ err, workerId }, 'dropped a dead worker connection');
+    unregisterWorker(workerId, res);
+    return false;
+  }
 }
 
 /**
@@ -173,9 +202,9 @@ export async function broadcast(questionId, questionText, { category, quorumSize
   // Record who was actually sent this question BEFORE anyone can see it, so
   // submitAnswer() only accepts answers from invited workers — otherwise
   // any id could answer any open question and fill its quorum.
-  onInvited?.(new Set([...onlineIds, ...offlineEligible]));
+  onInvited?.(new Set([...onlineIds, ...offlineEligible]), payload);
 
-  for (const [, w] of targets) writeSse(w.res, 'question', payload);
+  for (const [id] of targets) sendToWorker(id, 'question', payload);
 
   // Supplement SSE with push notifications for workers who are eligible
   // but not currently connected — only when the timeout window realistically
@@ -305,7 +334,7 @@ export function getSmoothedOnlineWorkerCount() {
 export function dispatchAndCollect(questionId, questionText, { quorumSize, timeoutMs, category, preferEstablished } = {}) {
   const qid = questionId.toString();
   return new Promise((resolvePromise) => {
-    const state = { submissions: new Map(), quorumSize, finished: false, invited: null };
+    const state = { submissions: new Map(), quorumSize, finished: false, invited: null, payload: null, deadline: Date.now() + timeoutMs };
     collectors.set(qid, state);
 
     const timer = setTimeout(finish, timeoutMs);
@@ -322,8 +351,9 @@ export function dispatchAndCollect(questionId, questionText, { quorumSize, timeo
     }
     state.finish = finish;
 
-    const onInvited = (ids) => {
+    const onInvited = (ids, payload) => {
       state.invited = ids;
+      state.payload = payload;
     };
     broadcast(questionId, questionText, { category, quorumSize, expiresInMs: timeoutMs, preferEstablished, onInvited }).catch((err) => {
       jobLogger(questionId).error({ err }, 'broadcast failed');
