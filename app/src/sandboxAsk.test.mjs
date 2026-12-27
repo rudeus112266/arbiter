@@ -43,3 +43,15 @@ test('refunded outcome carries the reason', async () => {
   const f = fakeFetch([json(202, { statusUrl: '/oracle/j' }), json(200, { status: 'settled', outcome: 'refunded', reason: 'no quorum' })]);
   assert.deepEqual(await askSandbox('q', { fetchFn: f.fn, sleepFn: noSleep }), { outcome: 'refunded', answer: null, confidence: null, reason: 'no quorum' });
 });
+
+test('a failed status check surfaces the API error instead of polling until timeout', async () => {
+  const f = fakeFetch([json(202, { statusUrl: '/oracle/j' }), json(404, { error: 'unknown or expired jobId' })]);
+  await assert.rejects(() => askSandbox('q', { fetchFn: f.fn, sleepFn: noSleep }), /unknown or expired jobId/);
+  assert.equal(f.calls.length, 2);
+});
+
+test('a non-JSON error page gives a readable error, not a SyntaxError', async () => {
+  const html = { ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token <'); } };
+  const f = fakeFetch([json(202, { statusUrl: '/oracle/j' }), html]);
+  await assert.rejects(() => askSandbox('q', { fetchFn: f.fn, sleepFn: noSleep }), /status check failed \(502\)/);
+});

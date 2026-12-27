@@ -68,6 +68,9 @@ export const config = Object.freeze({
   // it higher than the real hop count: X-Forwarded-For is client-supplied.
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
 
+  // Serve only the free sandbox routes (see demoOnly.js).
+  demoOnly: process.env.DEMO_ONLY === 'true',
+
   // 'json' for real deployments (log aggregators parse JSON lines
   // directly); anything else pretty-prints for local dev readability.
   logFormat: process.env.LOG_FORMAT || 'pretty',

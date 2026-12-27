@@ -206,6 +206,9 @@ async function routeAfterConnect() {
 
 el.btnOnboard.addEventListener('click', async () => {
   el.btnOnboard.disabled = true;
+  // True once the signed tx may have reached the network: the submit
+  // request was sent and didn't come back with a definite 4xx rejection.
+  let mayHaveLanded = false;
   try {
     log('Building sponsored onboarding transaction…');
     const buildRes = await fetch(`${BACKEND_URL}/sponsor/onboard/build`, {
@@ -223,12 +226,17 @@ el.btnOnboard.addEventListener('click', async () => {
     });
 
     log('Submitting sponsored onboarding transaction…');
+    mayHaveLanded = true;
     const submitRes = await fetch(`${BACKEND_URL}/sponsor/onboard/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ xdr: signedTxXdr }),
     });
-    if (!submitRes.ok) throw new Error((await submitRes.json()).error || `submit failed: ${submitRes.status}`);
+    if (!submitRes.ok) {
+      if (submitRes.status < 500) mayHaveLanded = false; // validation/auth rejection: never sent
+      const body = await submitRes.json().catch(() => ({}));
+      throw new Error(body.error || `submit failed: ${submitRes.status}`);
+    }
     const { hash } = await submitRes.json();
 
     log(`Onboarded — account created and USDC trustline opened (tx ${hash}), zero XLM spent by you.`);
@@ -238,6 +246,10 @@ el.btnOnboard.addEventListener('click', async () => {
     // The submit can time out on our side yet still land on-chain. Check the
     // chain before telling the user to retry: a second attempt can never
     // succeed once the account exists, so "try again" would be a dead end.
+    if (!mayHaveLanded) {
+      log(`Onboarding failed: ${err.message}`);
+      return;
+    }
     log('Onboarding reply didn\'t arrive — checking the network to see if it went through…');
     if (await pollUntil(() => hasUsdcTrustline(state.address))) {
       log('Onboarded — your account and USDC trustline are on-chain.');

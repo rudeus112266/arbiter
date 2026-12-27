@@ -13,6 +13,7 @@ import {
   submitAnswer,
   getReputation,
 } from './dispatch.js';
+import { isDemoRoute } from './demoOnly.js';
 import { getStats } from './stats.js';
 import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription } from './push.js';
 import { getPayerQuestionIds, summarizePayerQuestions } from './payerIndex.js';
@@ -67,6 +68,15 @@ app.use(httpLogger);
 // flooding possible in the first place, so this is paired with the rate
 // limiting below, not a substitute for it.
 app.use(cors(config.allowedOrigins.includes('*') ? { origin: '*' } : { origin: config.allowedOrigins }));
+
+// Keyless public demo: without a contract, POST /oracle would still hand out
+// payment instructions, so only the free sandbox's routes are reachable.
+if (config.demoOnly) {
+  app.set('trust proxy', 1); // behind one hosting proxy; otherwise every visitor shares one rate limit
+  app.use((req, res, next) => (
+    isDemoRoute(req.method, req.path) ? next() : res.status(503).json({ error: 'demo only: no payments or wallets on this server' })
+  ));
+}
 
 // Stripe webhook signature verification needs the RAW request body, and
 // Express only hands raw bytes to whichever parser claims a request first

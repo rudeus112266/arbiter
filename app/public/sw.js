@@ -49,7 +49,10 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      const existing = clients.find((c) => 'focus' in c);
+      // Every page registers this worker, so pick the worker console tab
+      // specifically: that's where the question can be answered.
+      const isConsole = (c) => ['/', '/index.html'].includes(new URL(c.url).pathname);
+      const existing = clients.find((c) => isConsole(c) && 'focus' in c);
       if (existing) return existing.focus();
       return self.clients.openWindow('/');
     }),

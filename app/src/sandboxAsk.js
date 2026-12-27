@@ -17,11 +17,14 @@ export async function askSandbox(question, { base = '', fetchFn = fetch, sleepFn
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || `unexpected status ${res.status}`);
   }
-  const { statusUrl } = await res.json();
+  const { statusUrl } = (await res.json().catch(() => null)) || {};
   if (typeof statusUrl !== 'string' || !statusUrl.startsWith('/oracle/')) throw new Error('unexpected response from the sandbox');
 
   for (let i = 0; i < maxPolls; i += 1) {
-    const job = await (await fetchFn(`${base}${statusUrl}`)).json();
+    const pollRes = await fetchFn(`${base}${statusUrl}`);
+    const job = await pollRes.json().catch(() => null);
+    if (!pollRes.ok) throw new Error(job?.error || `status check failed (${pollRes.status})`);
+    if (!job) throw new Error('unexpected response from the sandbox');
     if (job.status === 'settled') {
       return { outcome: job.outcome, answer: job.answer ?? null, confidence: job.confidence ?? null, reason: job.reason ?? null };
     }
