@@ -28,6 +28,7 @@ import {
   feeBumpWithdraw,
   feeBumpWithdrawTo,
 } from './sponsor.js';
+import { startRecovery, fulfillAfterPayment } from './recovery.js';
 import { claimFaucet, isFaucetEnabled, faucetAmount, FaucetError } from './faucet.js';
 import { getStashedQuestion, nextQuestionId } from './pendingQuestions.js';
 import { getOwedOnChain, getStakeOnChain } from './stellarClient.js';
@@ -312,6 +313,21 @@ app.post('/oracle', rateLimited('oracle', byIp), async (req, res) => {
   }
 
   try {
+    // Work may already have started (see /sponsor/pay) or even finished, in
+    // which case the question is no longer pending on-chain and verifying it
+    // again would wrongly tell a payer that their payment didn't count.
+    const job = await getJobStatus(questionId);
+    if (job && !job.sandbox) {
+      return res.status(202).json({
+        jobId: questionId,
+        questionId,
+        question: job.question,
+        statusUrl: `/oracle/${questionId}`,
+        quorumSize: job.quorumSize,
+        timeoutMs: job.timeoutMs,
+      });
+    }
+
     const verdict = await verifyPayment(questionId);
     if (!verdict.ok) {
       return res.status(verdict.status).json({ questionId, reason: verdict.reason });
@@ -509,6 +525,9 @@ app.post('/sponsor/pay', rateLimited('sponsor', byIp), async (req, res) => {
     // Use the price actually quoted (snapshotted at issueChallenge time under
     // surge pricing), not a freshly recomputed one.
     const result = await feeBumpSubmitPayment(xdr, payerAddress, questionId, pending.priceStroops);
+    // Not awaited: the question gets answered even if this browser never
+    // comes back to say it paid.
+    fulfillAfterPayment(questionId);
     res.json(result);
   } catch (err) {
     // Deliberately 400, not 500 — a rejected fee-bump is almost always the
@@ -799,9 +818,12 @@ app.use(express.static(path.join(__dirname, '../../app/dist')));
 app.use(notFoundHandler);
 app.use(errorHandler);
 
+const paymentsConfigured = !config.demoOnly && Boolean(config.platformSecret && config.contractId);
+
 app.listen(config.port, () => {
   logger.info(
     { port: config.port, contractId: config.contractId || null, network: config.networkPassphrase, allowedOrigins: config.allowedOrigins },
     `Arbiter backend listening on :${config.port}`,
   );
+  if (paymentsConfigured) startRecovery();
 });

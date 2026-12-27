@@ -19,8 +19,12 @@ const SETTLE_GRACE_MS = 120_000; // answer window is over, reconcile + settle re
 const SWEEP_INTERVAL_MS = 60_000;
 const RECENT_JOBS = 500;
 
+// Reported to the payer as "not finished yet": the money's fate was unknown,
+// or known to still be in escrow, when the live process gave up.
+const UNFINISHED_OUTCOMES = new Set(['settlement_unconfirmed', 'refund_pending_timeout']);
+
 export function isAbandoned(job, now) {
-  return Boolean(job) && !job.sandbox && job.status !== 'settled'
+  return Boolean(job) && !job.sandbox && (job.status !== 'settled' || UNFINISHED_OUTCOMES.has(job.outcome))
     && now - Number(job.createdAt || 0) > Number(job.timeoutMs || 0) + SETTLE_GRACE_MS;
 }
 
@@ -44,7 +48,10 @@ export async function recoverAbandonedJobs(deps = liveDeps) {
       if (!isAbandoned(await deps.getJob(id), deps.now()) || !(await deps.claim(id))) continue;
       const patch = await settleAbandoned(id, deps);
       if (!patch) continue;
+      // Job first, counter second, as in oracle.js: a job that isn't marked
+      // finished was therefore never counted, so this counts it once.
       await deps.updateJob(id, { status: 'settled', ...patch });
+      await deps.incrementStat(patch.outcome);
       recovered.push(id);
       logger.warn({ questionId: id, outcome: patch.outcome }, 'recovery: finished an abandoned question');
     } catch (err) {
@@ -55,28 +62,29 @@ export async function recoverAbandonedJobs(deps = liveDeps) {
 }
 
 async function settleAbandoned(id, deps) {
-  const reason = 'the service restarted before this question was settled';
+  const reason = 'the service was interrupted before this question was settled';
   const onChain = await deps.getQuestionOnChain(id);
   if (!onChain) return null; // unreadable or never paid: claim nothing
   if (onChain.status === 'refunded') return { outcome: 'refunded', reason, refundTx: null };
   if (onChain.status === 'resolved') return { outcome: 'resolved', answer: null, reason: `${reason}; it was paid out but the answer text was lost` };
   if (onChain.status !== 'pending') return null;
   const { hash } = await deps.refundQuestion(id);
-  await deps.incrementStat('refunded');
   return { outcome: 'refunded', reason, refundTx: hash };
 }
 
+/** Returns stop(), which resolves once a pass already under way is done. */
 export function startRecovery() {
-  let running = false;
-  const pass = async () => {
-    if (running) return;
-    running = true;
-    await recoverAbandonedJobs().finally(() => { running = false; });
+  let running = null;
+  const pass = () => {
+    running ??= recoverAbandonedJobs().finally(() => { running = null; });
   };
   const handle = setInterval(pass, SWEEP_INTERVAL_MS);
   handle.unref?.();
   pass();
-  return () => clearInterval(handle);
+  return async () => {
+    clearInterval(handle);
+    await running;
+  };
 }
 
 /**

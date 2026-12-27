@@ -26,6 +26,9 @@ test('only old, unsettled, real questions count as abandoned', () => {
   assert.equal(isAbandoned(old, NOW), true);
   assert.equal(isAbandoned({ ...old, createdAt: NOW - 160_000 }, NOW), false, 'still inside window + grace');
   assert.equal(isAbandoned({ ...old, status: 'settled' }, NOW), false);
+  assert.equal(isAbandoned({ ...old, status: 'settled', outcome: 'refunded' }, NOW), false);
+  assert.equal(isAbandoned({ ...old, status: 'settled', outcome: 'refund_pending_timeout' }, NOW), true, 'money still in escrow');
+  assert.equal(isAbandoned({ ...old, status: 'settled', outcome: 'settlement_unconfirmed' }, NOW), true, 'fate unknown');
   assert.equal(isAbandoned({ ...old, sandbox: true }, NOW), false);
   assert.equal(isAbandoned(null, NOW), false);
 });
@@ -37,6 +40,7 @@ test('refunds a question still pending on-chain, exactly once', async () => {
   assert.deepEqual(d.log.refunds, ['1']);
   assert.equal(d.jobs[1].outcome, 'refunded');
   assert.equal(d.jobs[1].refundTx, 'h1');
+  assert.equal(d.log.stats, 1);
 });
 
 test('two passes at the same moment refund once', async () => {
@@ -51,6 +55,7 @@ test('reports what the chain says when it already settled, without another trans
   assert.equal(d.jobs[1].outcome, 'resolved');
   assert.equal(d.jobs[2].outcome, 'refunded');
   assert.deepEqual(d.log.refunds, []);
+  assert.equal(d.log.stats, 2);
 });
 
 test('an unreadable question is left alone, and one failure does not stop the rest', async () => {
@@ -80,4 +85,12 @@ test('it gives up on a definite no and after the last try, without throwing', as
   assert.equal(await fulfillAfterPayment('9', { verify: async () => { n += 1; return { ok: false, reason: 'amount is below the quoted price' }; }, start, sleep: async () => {} }), false);
   assert.equal(n, 1);
   assert.equal(await fulfillAfterPayment('9', { verify: async () => { throw new Error('rpc'); }, start, sleep: async () => {} }), false);
+});
+
+test('a refund that could not be sent earlier is sent by a later pass, once', async () => {
+  const d = deps({ 1: { ...old, status: 'settled', outcome: 'refund_pending_timeout' } }, { 1: 'pending' });
+  await recoverAbandonedJobs(d);
+  await recoverAbandonedJobs(d);
+  assert.deepEqual(d.log.refunds, ['1']);
+  assert.equal(d.jobs[1].outcome, 'refunded');
 });
