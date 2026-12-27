@@ -127,102 +127,150 @@
   });
 
   /* -------------------------------------------------------------------
-     "Try it now" sandbox widget — a real call to a real Arbiter backend's
-     zero-payment sandbox endpoint, live in the hero itself rather than a
-     mockup or a link further down the page. This is the single
-     highest-leverage UX fix for a prospective integrator: seeing one real
-     response, with zero wallet/testnet-USDC setup, before scrolling past
-     the first screen. Degrades honestly (not silently) if no backend is
-     reachable — this static page has no way to know whether one is
-     running locally.
+     "Try it" widget: a real call to the backend's free sandbox endpoint.
+     The sandbox returns either a simulated result or, when the server has
+     an AI key, one AI draft. It never reaches human verifiers, so every
+     result is labelled with what actually produced it.
   ------------------------------------------------------------------- */
+  const REQUEST_TIMEOUT_MS = 10_000;
+  const RESULT_TIMEOUT_MS = 30_000;
+  const POLL_INTERVAL_MS = 400;
+
+  const MESSAGES = {
+    disconnected: "The live demo is not connected to this page yet.",
+    rateLimited: "Too many demo questions from your network. Wait a minute, then ask again.",
+    rejected: "The demo could not accept that question. Try a shorter or simpler one.",
+    down: "The demo is not responding right now. Try again in a few minutes.",
+    timeout: "The demo took too long to answer. Try asking again.",
+  };
+
   const tryItForm = document.getElementById("try-it-form");
   const tryItInput = document.getElementById("try-it-input");
   const tryItResult = document.getElementById("try-it-result");
   const tryItSubmit = document.getElementById("try-it-submit");
 
-  // The hero widget is already visible without scrolling on desktop (it
-  // sits beside the copy, not below it) — this only matters on mobile,
-  // where the two columns stack and "Ask a question live" needs to jump
-  // the visitor down to it and drop them straight into the input.
-  if (tryItInput) {
-    document.querySelectorAll('a[href="#try-it-input"]').forEach((link) => {
-      link.addEventListener("click", () => {
-        window.setTimeout(() => tryItInput.focus(), 400);
-      });
+  document.querySelectorAll('a[href="#try-it-input"]').forEach((link) => {
+    link.addEventListener("click", (evt) => {
+      evt.preventDefault();
+      tryItForm.scrollIntoView({ block: "center" });
+      tryItInput.focus({ preventScroll: true });
     });
+  });
+
+  class DemoError extends Error {
+    constructor(kind) {
+      super(kind);
+      this.kind = kind;
+    }
   }
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  function setTryItState(state, status, answer) {
-    if (!tryItResult) return;
+  /** Fetches JSON or throws a DemoError. A proxy or a stopped host answers
+   * with HTML, so a body that isn't a JSON object counts as down. */
+  async function requestJson(path, options = {}) {
+    let res;
+    let body;
+    try {
+      res = await fetch(`${API_BASE}${path}`, { ...options, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      body = await res.json().catch((err) => {
+        if (err.name === "TimeoutError") throw err;
+        return null;
+      });
+    } catch (err) {
+      throw new DemoError(err.name === "TimeoutError" ? "timeout" : "down");
+    }
+    if (res.status === 429) throw new DemoError("rateLimited");
+    if (res.status === 400) throw new DemoError("rejected");
+    if (!res.ok || !body || typeof body !== "object") throw new DemoError("down");
+    return body;
+  }
+
+  async function askDemo(question) {
+    const { statusUrl } = await requestJson("/oracle/sandbox", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (typeof statusUrl !== "string" || !statusUrl.startsWith("/oracle/")) throw new DemoError("down");
+
+    const deadline = Date.now() + RESULT_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const job = await requestJson(statusUrl);
+      if (job.status === "settled") return job;
+      await sleep(POLL_INTERVAL_MS);
+    }
+    throw new DemoError("timeout");
+  }
+
+  /** What to show for a settled sandbox job. */
+  function describeResult(job) {
+    if (job.outcome !== "resolved") {
+      return {
+        state: "refunded",
+        status: "Simulated refund",
+        note: `Reason: ${job.reason || "the answers did not agree"}. With a paid question, your full payment would go back to you.`,
+      };
+    }
+    if (job.reconciliationMethod === "llm-draft") {
+      const confidence = typeof job.confidence === "number" ? ` It rates its own confidence at ${Math.round(job.confidence * 100)}%.` : "";
+      return {
+        state: "resolved",
+        status: "AI draft",
+        answer: job.answer,
+        note: `Written by one AI model and not checked by a person.${confidence}`,
+      };
+    }
+    return {
+      state: "resolved",
+      status: "Simulated result",
+      answer: job.answer,
+      note: "This is placeholder text that shows how a result comes back. Nobody researched your question.",
+    };
+  }
+
+  function addText(tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    tryItResult.appendChild(el);
+    return el;
+  }
+
+  function showResult({ state, status, answer, note }) {
     tryItResult.className = `try-it-result is-${state}`;
-    tryItResult.innerHTML = "";
-
-    const statusEl = document.createElement("span");
-    statusEl.className = "try-it-status";
-    statusEl.textContent = status;
-    tryItResult.appendChild(statusEl);
-
-    if (answer) {
-      const answerEl = document.createElement("p");
-      answerEl.className = "try-it-answer";
-      answerEl.textContent = answer;
-      tryItResult.appendChild(answerEl);
+    tryItResult.replaceChildren();
+    addText("span", "try-it-status", status);
+    if (answer) addText("p", "try-it-answer", answer);
+    if (note) addText("p", "try-it-note", note);
+    if ((state === "resolved" || state === "refunded") && APP_BASE) {
+      addText("a", "try-it-next", "Ask human verifiers in the app").href = `${APP_BASE}/dashboard.html`;
     }
   }
 
   if (tryItForm) {
     tryItForm.addEventListener("submit", async (evt) => {
       evt.preventDefault();
+      if (tryItSubmit.disabled) return;
       const question = tryItInput.value.trim();
-      if (!question) return;
+      if (!question) {
+        showResult({ state: "error", status: "Type a question first." });
+        tryItInput.focus();
+        return;
+      }
       if (!API_BASE) {
-        setTryItState("error", "The live demo is not connected to this page yet.");
+        showResult({ state: "error", status: MESSAGES.disconnected });
         return;
       }
 
       tryItSubmit.disabled = true;
-      setTryItState("loading", "Sending to sandbox…");
-
+      showResult({ state: "loading", status: "Getting a demo answer…" });
       try {
-        const res = await fetch(`${API_BASE}/oracle/sandbox`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question }),
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || `unexpected status ${res.status}`);
-        }
-        const { statusUrl } = await res.json();
-
-        let job = null;
-        for (let i = 0; i < 30; i += 1) {
-          const pollRes = await fetch(`${API_BASE}${statusUrl}`);
-          job = await pollRes.json();
-          if (job.status === "settled") break;
-          setTryItState("loading", job.status === "reconciling" ? "Reconciling answers…" : "Waiting for sandbox workers…");
-          await sleep(300);
-        }
-
-        if (!job || job.status !== "settled") {
-          throw new Error("timed out waiting for a result");
-        }
-
-        if (job.outcome === "resolved") {
-          setTryItState("resolved", `Resolved (sandbox) · confidence ${job.confidence}`, job.answer);
-        } else {
-          setTryItState("refunded", `Refunded (sandbox) · ${job.reason}`);
-        }
+        showResult(describeResult(await askDemo(question)));
       } catch (err) {
-        setTryItState(
-          "error",
-          `Couldn't reach the API (${err.message}). Run the Arbiter backend locally to try this live — see the docs.`,
-        );
+        showResult({ state: "error", status: MESSAGES[err.kind] || MESSAGES.down });
       } finally {
         tryItSubmit.disabled = false;
       }
@@ -230,22 +278,20 @@
   }
 
   /* -------------------------------------------------------------------
-     Live platform stats — pure enhancement on top of the static,
-     permanently-true trust markers (test counts etc.). If the API isn't
-     reachable, this line simply never appears rather than showing a
-     broken placeholder — the static trust strip is already complete
-     without it.
+     Live platform stats: real settlements only. The line stays hidden if
+     the API can't be reached.
   ------------------------------------------------------------------- */
   const trustLive = document.getElementById("trust-live");
   if (trustLive && API_BASE) {
     fetch(`${API_BASE}/stats`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`status ${res.status}`))))
       .then((stats) => {
-        trustLive.textContent = `Live: ${stats.totalResolved} resolved · ${stats.totalRefunded} refunded · ${stats.onlineWorkers} workers online right now`;
+        if (![stats.totalResolved, stats.totalRefunded, stats.onlineWorkers].every(Number.isInteger)) return;
+        trustLive.textContent = `Live: ${stats.totalResolved} resolved · ${stats.totalRefunded} refunded · ${stats.onlineWorkers} verifiers online right now`;
         trustLive.classList.add("is-visible");
       })
       .catch(() => {
-        /* no reachable backend — leave the static trust strip as-is */
+        /* stays hidden */
       });
   }
 })();

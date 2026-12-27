@@ -246,6 +246,8 @@ code { font-family: var(--font-mono); font-size: 0.9em; background: rgba(255,255
 .try-it-placeholder, .try-it-status { color: var(--faint); font-size: 0.9375rem; }
 .try-it-status { display: block; text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.8125rem; }
 .try-it-answer { margin-top: 8px; font-size: 1.25rem; color: var(--text); }
+.try-it-card .try-it-note { margin-top: 8px; font-size: 1rem; line-height: 1.5; }
+.try-it-next { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 .try-it-result.is-loading { border-style: solid; border-color: rgba(255,255,255,0.2); }
 .try-it-result.is-resolved { border-style: solid; border-color: rgba(52,211,153,0.4); }
 .try-it-result.is-resolved .try-it-status { color: var(--success); }
