@@ -2,6 +2,22 @@
   "use strict";
 
   /* -------------------------------------------------------------------
+     API and app locations (see config.js). The hrefs in the HTML already
+     work under /welcome/ without JavaScript; this points them at the
+     configured host when the page is hosted on its own.
+  ------------------------------------------------------------------- */
+  const { apiBase: API_BASE, appBase: APP_BASE } = window.ARBITER_CONFIG;
+
+  document.querySelectorAll("[data-app-path]").forEach((link) => {
+    if (APP_BASE) link.href = `${APP_BASE}/${link.dataset.appPath}`;
+  });
+  document.querySelectorAll("[data-needs-app]").forEach((el) => {
+    el.hidden = !APP_BASE;
+  });
+  const exampleApiBase = document.getElementById("example-api-base");
+  if (exampleApiBase && API_BASE) exampleApiBase.textContent = API_BASE;
+
+  /* -------------------------------------------------------------------
      Mobile nav toggle
   ------------------------------------------------------------------- */
   const navToggle = document.getElementById("nav-toggle");
@@ -120,8 +136,6 @@
      reachable — this static page has no way to know whether one is
      running locally.
   ------------------------------------------------------------------- */
-  const API_BASE = "https://arbiter-backend-production-4e43.up.railway.app";
-
   const tryItForm = document.getElementById("try-it-form");
   const tryItInput = document.getElementById("try-it-input");
   const tryItResult = document.getElementById("try-it-result");
@@ -166,6 +180,10 @@
       evt.preventDefault();
       const question = tryItInput.value.trim();
       if (!question) return;
+      if (!API_BASE) {
+        setTryItState("error", "The live demo is not connected to this page yet.");
+        return;
+      }
 
       tryItSubmit.disabled = true;
       setTryItState("loading", "Sending to sandbox…");
@@ -219,7 +237,7 @@
      without it.
   ------------------------------------------------------------------- */
   const trustLive = document.getElementById("trust-live");
-  if (trustLive) {
+  if (trustLive && API_BASE) {
     fetch(`${API_BASE}/stats`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`status ${res.status}`))))
       .then((stats) => {

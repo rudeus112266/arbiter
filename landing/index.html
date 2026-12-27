@@ -5,9 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Arbiter — Ground truth for on-chain and technical claims, verified by staked humans</title>
   <meta name="description" content="Arbiter is a pay-per-question verification API for on-chain and technical claims — audit findings, contract behavior, on-chain events. Pay in USDC, a staked quorum of humans checks it, settled automatically on-chain or fully refunded." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap" />
+  <link rel="preload" href="fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -188,7 +186,7 @@
             <li>Async job model, no long-held HTTP connections</li>
             <li>Four tiers, from an instant AI draft to a 5-verifier staked quorum</li>
             <li>Confidence score and reconciliation method on every response</li>
-            <li>Public <a href="https://arbiter-app-ten.vercel.app/leaderboard.html">verifier leaderboard</a>, checkable on-chain</li>
+            <li data-needs-app>Public <a href="../leaderboard.html" data-app-path="leaderboard.html">verifier leaderboard</a>, checkable on-chain</li>
           </ul>
         </div>
 
@@ -197,7 +195,7 @@
             <span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span>
             <span class="terminal-title">poll-result.sh</span>
           </div>
-          <pre class="terminal-body" tabindex="0"><code><span class="tok-muted">$</span> curl https://arbiter-backend-production-4e43.up.railway.app/oracle/&lt;id&gt;
+          <pre class="terminal-body" tabindex="0"><code><span class="tok-muted">$</span> curl <span id="example-api-base">https://your-arbiter-host</span>/oracle/&lt;id&gt;
 
 <span class="tok-muted">&lt; HTTP/1.1</span> <span class="tok-status">200 OK</span>
 {
@@ -267,7 +265,7 @@
         <p class="section-sub">Auditors, on-chain analysts and technical reviewers: stake a bond,
           answer what you actually know, get settled on-chain automatically. Right answers build
           a public, verifiable track record. Wrong ones cost a slice of your stake.</p>
-        <a href="https://arbiter-app-ten.vercel.app/" class="btn btn-pill">
+        <a href="../index.html" data-app-path="index.html" data-needs-app class="btn btn-pill">
           Start verifying
           <span class="btn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         </a>
@@ -341,7 +339,7 @@
       <nav aria-label="Footer">
         <ul>
           <li><a href="https://github.com/Arbiter-xyz">GitHub</a></li>
-          <li><a href="https://arbiter-app-ten.vercel.app/leaderboard.html">Leaderboard</a></li>
+          <li data-needs-app><a href="../leaderboard.html" data-app-path="leaderboard.html">Leaderboard</a></li>
           <li><a href="#faq">FAQ</a></li>
         </ul>
       </nav>
@@ -349,6 +347,7 @@
     </div>
   </footer>
 
+  <script src="config.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
