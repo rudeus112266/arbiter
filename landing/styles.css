@@ -290,12 +290,6 @@ code { font-family: var(--font-mono); font-size: 0.9em; background: rgba(255,255
 .price-card .price { font-size: 2.75rem; font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; color: var(--text); margin-bottom: 28px; }
 .price-card .price span { font-size: 1rem; color: var(--faint); letter-spacing: 0; }
 .price-card li { padding: 10px 0; border-top: 1px solid var(--border); color: var(--muted); }
-.price-card-featured { border-color: rgba(255,255,255,0.35); }
-.price-badge {
-  position: absolute; top: 20px; right: 20px;
-  background: var(--text); color: var(--black) !important;
-  font-size: 0.75rem !important; font-weight: 500; padding: 4px 12px; border-radius: 999px; line-height: 1.4 !important;
-}
 
 /* Verifier band */
 .worker-band .section-sub { max-width: 46ch; }

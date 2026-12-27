@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Arbiter — Ground truth for on-chain and technical claims, verified by staked humans</title>
-  <meta name="description" content="Arbiter is a pay-per-question verification API for on-chain and technical claims — audit findings, contract behavior, on-chain events. Pay in USDC, a staked quorum of humans checks it, settled automatically on-chain or fully refunded." />
+  <title>Arbiter — Human-checked answers to on-chain and technical claims</title>
+  <meta name="description" content="Pay-per-question checks of audit findings, contract behavior and on-chain events. Human verifiers answer; your USDC is paid out or fully refunded by a Stellar contract. Testnet." />
   <link rel="preload" href="fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -30,7 +30,7 @@
           <li><a href="#developers">Developers</a></li>
           <li><a href="#pricing">Pricing</a></li>
           <li><a href="#faq">FAQ</a></li>
-          <li><a href="https://github.com/Arbiter-xyz" class="nav-cta">Read the docs</a></li>
+          <li><a href="https://github.com/Arbiter-xyz" class="nav-cta">View the source</a></li>
         </ul>
       </nav>
     </div>
@@ -43,21 +43,21 @@
         <div class="reveal">
           <h1 id="hero-heading">Ground truth for claims that cost money to get wrong.</h1>
           <p class="hero-sub">
-            Arbiter checks audit findings, contract behavior and on-chain events with a
-            USDC-staked human quorum, not a raw LLM guess. You get a settled answer on-chain,
-            or a full refund.
+            Arbiter sends audit findings, contract behavior and on-chain events to human
+            verifiers, not just an LLM. If they agree, you get the answer. If they don't,
+            you get a full refund.
           </p>
 
           <ul class="stats" aria-label="At a glance">
-            <li><strong>0.25</strong><span>USDC per standard question</span></li>
-            <li><strong>2–5</strong><span>staked verifiers per quorum</span></li>
+            <li><strong>0.25</strong><span>USDC base price, Standard</span></li>
+            <li><strong>2–5</strong><span>verifiers asked for per question</span></li>
             <li><strong>2× cap</strong><span>on surge pricing</span></li>
-            <li><strong>100%</strong><span>refund without consensus</span></li>
+            <li><strong>100%</strong><span>refund if they don't agree</span></li>
           </ul>
 
           <div class="hero-actions">
             <a href="#try-it-input" class="btn btn-pill">
-              Verify a claim live
+              Try the free demo
               <span class="btn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
             </a>
           </div>
@@ -82,8 +82,8 @@
     <section class="section try-section" aria-labelledby="try-heading">
       <div class="container narrow">
         <h2 id="try-heading" class="section-heading center reveal">Ask one. Right now.</h2>
-        <p class="section-sub center reveal">No wallet, no signup, no payment. This hits the real sandbox endpoint.</p>
-        <form class="card try-it-card reveal" id="try-it-form" aria-label="Verify a claim right now">
+        <p class="section-sub center reveal">No wallet, no signup, no payment. The demo shows how an answer comes back. No human verifier sees your question.</p>
+        <form class="card try-it-card reveal" id="try-it-form" aria-label="Try the free demo">
           <label class="sr-only" for="try-it-input">Your question</label>
           <div class="try-it-row">
             <input
@@ -105,38 +105,38 @@
     <!-- FEATURES -->
     <section class="section section-dark" id="features" aria-labelledby="features-heading">
       <div class="container">
-        <h2 id="features-heading" class="section-heading center reveal">We don't promise it.<br />The contract enforces it.</h2>
+        <h2 id="features-heading" class="section-heading center reveal">The contract holds the money.<br />It pays out or refunds.</h2>
 
         <div class="card-grid">
           <article class="card reveal">
             <h3>Fail-closed by design</h3>
-            <p>Every code path ends in an on-chain <code>resolve()</code> or <code>refund()</code>.
-              There is no stuck or partially-settled state.</p>
+            <p>A question ends in <code>resolve()</code> or <code>refund()</code>, in full. If our
+              refund call fails, the timeout refund on the contract is still open to you.</p>
           </article>
           <article class="card reveal">
             <h3>On-chain settlement</h3>
-            <p>Funds sit in a Soroban escrow contract, never a custodial backend. Payouts and
-              refunds are real transactions you can verify yourself.</p>
+            <p>Payments sit in a Soroban escrow contract. Our backend decides whether a question
+              resolves, and each payout or refund is a transaction you can look up.</p>
           </article>
           <article class="card reveal">
-            <h3>Real money behind every answer</h3>
-            <p>Verifiers post a USDC bond before answering. An answer that loses the quorum vote
-              forfeits a slice of it, automatically, on-chain.</p>
+            <h3>Verifiers can put money down</h3>
+            <p>Staking USDC is optional today. A staked verifier whose answer loses the vote on a
+              resolved question forfeits 5% of that stake, on-chain.</p>
           </article>
           <article class="card reveal">
             <h3>Price locked at quote time</h3>
-            <p>Price tracks live verifier supply, capped at 2×, and is locked when you get the
-              quote, so it never moves mid-flow.</p>
+            <p>Fewer verifiers online means a higher price, up to 2× the base. The quote locks it,
+              so it never moves while you pay.</p>
           </article>
           <article class="card reveal">
             <h3>Zero-XLM onboarding</h3>
-            <p>Account creation and network fees are sponsored. Ask or answer without ever
-              holding XLM. You only need USDC.</p>
+            <p>We sponsor account creation and network fees, so you can ask or answer without
+              holding XLM. You only need testnet USDC.</p>
           </article>
           <article class="card reveal">
             <h3>Refunds that don't need us</h3>
             <p>If the backend ever goes dark, anyone can force a refund on the contract after
-              the timeout window. No cooperation required.</p>
+              the timeout window. It needs no help from us.</p>
           </article>
         </div>
       </div>
@@ -156,20 +156,20 @@
           <li class="card step reveal">
             <span class="step-index">Step 02</span>
             <h3>Pay</h3>
-            <p>Send USDC on Stellar to escrow, or use the sponsored flow where the platform
-              covers your network fee.</p>
+            <p>Send testnet USDC to the escrow contract. In the sponsored flow, we cover the
+              network fee.</p>
           </li>
           <li class="card step reveal">
             <span class="step-index">Step 03</span>
             <h3>Answer</h3>
-            <p>A quorum of online, staked verifiers gets your question in real time and
-              answers it independently.</p>
+            <p>Online verifiers get your question in real time and answer without seeing each
+              other's answers.</p>
           </li>
           <li class="card step reveal">
             <span class="step-index">Step 04</span>
             <h3>Settle</h3>
-            <p>Answers are reconciled into one consensus and paid out on-chain, or fully
-              refunded. Never partially.</p>
+            <p>If enough of the answers agree, you get the result and those verifiers are credited
+              on-chain. If not, you are refunded in full.</p>
           </li>
         </ol>
       </div>
@@ -184,16 +184,16 @@
             refund reason if consensus couldn&rsquo;t be reached.</p>
           <ul class="dev-list">
             <li>Async job model, no long-held HTTP connections</li>
-            <li>Four tiers, from an instant AI draft to a 5-verifier staked quorum</li>
-            <li>Confidence score and reconciliation method on every response</li>
-            <li data-needs-app>Public <a href="../leaderboard.html" data-app-path="leaderboard.html">verifier leaderboard</a>, checkable on-chain</li>
+            <li>Four tiers, from an instant AI draft to 5 human verifiers</li>
+            <li>Confidence score and reconciliation method on settled answers</li>
+            <li data-needs-app>Public <a href="../leaderboard.html" data-app-path="leaderboard.html">verifier leaderboard</a>, with each verifier's stake read from the contract</li>
           </ul>
         </div>
 
-        <div class="terminal reveal" aria-label="Example: polling for a result">
+        <div class="terminal reveal" aria-label="Example with made-up values: polling for a result">
           <div class="terminal-bar">
             <span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span>
-            <span class="terminal-title">poll-result.sh</span>
+            <span class="terminal-title">example response</span>
           </div>
           <pre class="terminal-body" tabindex="0"><code><span class="tok-muted">$</span> curl <span id="example-api-base">https://your-arbiter-host</span>/oracle/&lt;id&gt;
 
@@ -213,8 +213,8 @@
     <section class="section" id="pricing" aria-labelledby="pricing-heading">
       <div class="container">
         <h2 id="pricing-heading" class="section-heading center reveal">Pay per claim.<br />Nothing else.</h2>
-        <p class="section-sub center reveal">Quoted before you pay. A surge multiplier applies when
-          verifiers are scarce, capped at 2× and locked at quote time.</p>
+        <p class="section-sub center reveal">Base prices in testnet USDC. When few verifiers are online the price rises,
+          up to 2×. You see the exact price before you pay.</p>
 
         <div class="pricing-grid">
           <article class="card price-card reveal">
@@ -222,7 +222,7 @@
             <p class="price">0.05 <span>USDC</span></p>
             <ul>
               <li>AI draft, no human quorum</li>
-              <li>Seconds, not a wait</li>
+              <li>No answer window to wait for</li>
               <li>A fast lean, not a verified claim</li>
             </ul>
           </article>
@@ -230,18 +230,17 @@
             <h3>Standard</h3>
             <p class="price">0.25 <span>USDC</span></p>
             <ul>
-              <li>Quorum of 3 verifiers</li>
-              <li>45s answer window</li>
+              <li>Asks for 3 verifier answers</li>
+              <li>Up to 45s to answer</li>
               <li>Good default for most claims</li>
             </ul>
           </article>
-          <article class="card price-card price-card-featured reveal">
-            <p class="price-badge">Most popular</p>
+          <article class="card price-card reveal">
             <h3>Express</h3>
             <p class="price">0.40 <span>USDC</span></p>
             <ul>
-              <li>Quorum of 2 verifiers</li>
-              <li>12s answer window</li>
+              <li>Asks for 2 verifier answers</li>
+              <li>Up to 12s to answer</li>
               <li>For latency-sensitive calls</li>
             </ul>
           </article>
@@ -249,9 +248,9 @@
             <h3>Priority</h3>
             <p class="price">0.60 <span>USDC</span></p>
             <ul>
-              <li>Quorum of 5 verifiers</li>
-              <li>30s answer window</li>
-              <li>Highest-confidence consensus</li>
+              <li>Asks for 5 verifier answers</li>
+              <li>Up to 30s to answer</li>
+              <li>Verifiers with a track record first, when enough are online</li>
             </ul>
           </article>
         </div>
@@ -262,9 +261,10 @@
     <section class="section section-dark worker-band" aria-labelledby="worker-heading">
       <div class="container narrow reveal">
         <h2 id="worker-heading" class="section-heading">Verify claims.<br />Get paid in USDC.</h2>
-        <p class="section-sub">Auditors, on-chain analysts and technical reviewers: stake a bond,
-          answer what you actually know, get settled on-chain automatically. Right answers build
-          a public, verifiable track record. Wrong ones cost a slice of your stake.</p>
+        <p class="section-sub">Auditors, on-chain analysts and technical reviewers: answer
+          what you actually know. Verifiers whose answers match the consensus share 80% of the
+          price, credited on-chain, and build a public track record. Staking is optional; if you stake, answers that lose
+          the vote cost 5% of it.</p>
         <a href="../index.html" data-app-path="index.html" data-needs-app class="btn btn-pill">
           Start verifying
           <span class="btn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
@@ -281,35 +281,38 @@
         <div class="faq-list reveal">
           <details class="faq-item">
             <summary>Why a human quorum instead of just asking an LLM?</summary>
-            <p>For claims where being wrong is expensive, a raw LLM call has no skin in the game.
-              Arbiter's verifiers post a real USDC bond, and an answer that loses the quorum vote
-              costs them part of it. If you just want a fast lean, the Instant tier gives you an
-              AI draft, priced and labeled differently from a verified answer.</p>
+            <p>One LLM call gives you one guess and nobody to disagree with it. Arbiter asks several
+              people and pays only those whose answers match the consensus. If a window closes with
+              fewer answers than the tier asks for, the ones that arrived are used, so check
+              <code>totalAnswers</code> in the result. If you just want a fast lean, the Instant tier
+              is an AI draft and is labeled as one.</p>
           </details>
           <details class="faq-item">
             <summary>What happens if verifiers disagree?</summary>
-            <p>Answers are reconciled by an LLM that tolerates paraphrasing, with a deterministic
-              fallback if that call fails. If confidence stays below threshold, the full payment is
-              refunded, never split or estimated.</p>
+            <p>An LLM compares the answers and treats paraphrases as matches. If that call fails, the
+              answers are compared as text instead. If confidence is below the threshold, or nobody
+              answers in time, your full payment is refunded.</p>
           </details>
           <details class="faq-item">
             <summary>How fast is settlement?</summary>
-            <p>Once the quorum has answered, reconciliation and on-chain settlement usually finish
-              in seconds. You poll one job endpoint until it reports <code>settled</code>.</p>
+            <p>Most of the wait is the answer window: up to 45 seconds on Standard. It closes early once
+              enough verifiers have answered. Comparing the answers and one Stellar transaction
+              follow. You poll one job endpoint until it reports <code>settled</code>.</p>
           </details>
           <details class="faq-item">
             <summary>What if the backend goes down?</summary>
-            <p>Every pending question has a timeout window after which <em>anyone</em> can force a
-              full refund directly on the contract. Your funds never depend on our servers staying up.</p>
+            <p>Every pending question has a timeout, after which <em>anyone</em> can force a full refund
+              to the payer directly on the contract, without our servers.</p>
           </details>
           <details class="faq-item">
             <summary>Do I need to hold XLM?</summary>
-            <p>No. Account creation and network fees are sponsored for payers and verifiers. You
-              only need USDC.</p>
+            <p>No. We sponsor account creation and network fees for payers and verifiers. You only need
+              testnet USDC.</p>
           </details>
           <details class="faq-item">
             <summary>What network does Arbiter run on?</summary>
-            <p>Stellar Testnet today. Mainnet follows an independent contract audit.</p>
+            <p>Stellar Testnet only, so no real money moves. The contract has not had an independent audit,
+              which we want done before any mainnet launch.</p>
           </details>
         </div>
       </div>
@@ -318,13 +321,13 @@
     <!-- FINAL CTA -->
     <section class="section final-cta" aria-labelledby="final-cta-heading">
       <div class="container narrow reveal">
-        <h2 id="final-cta-heading" class="section-heading center">Ask your first question<br />in under a minute.</h2>
+        <h2 id="final-cta-heading" class="section-heading center">See an answer<br />come back.</h2>
         <div class="hero-actions">
           <a href="#try-it-input" class="btn btn-pill">
-            Ask a question live
+            Try the free demo
             <span class="btn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
           </a>
-          <a href="https://github.com/Arbiter-xyz" class="btn btn-ghost">Read the docs</a>
+          <a href="https://github.com/Arbiter-xyz" class="btn btn-ghost">View the source</a>
         </div>
       </div>
     </section>
