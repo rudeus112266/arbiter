@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "test:live": "node live/paid-flow.mjs"
+    "test:live": "node live/paid-flow.mjs && node live/browser-flow.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1"
