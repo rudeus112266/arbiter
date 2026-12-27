@@ -124,10 +124,22 @@ export const config = Object.freeze({
       max: num(process.env.PUSH_RATE_LIMIT_MAX, 10),
       windowMs: num(process.env.PUSH_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+    faucet: Object.freeze({
+      max: num(process.env.FAUCET_RATE_LIMIT_MAX, 10),
+      windowMs: num(process.env.FAUCET_RATE_LIMIT_WINDOW_MS, 60 * 60 * 1000),
+    }),
     billing: Object.freeze({
       max: num(process.env.BILLING_RATE_LIMIT_MAX, 10),
       windowMs: num(process.env.BILLING_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+  }),
+
+  // Free test USDC for new users (faucet.js). FAUCET_ENABLED alone is not
+  // enough: see faucetAllowed() for the conditions that keep it off mainnet.
+  faucet: Object.freeze({
+    enabled: process.env.FAUCET_ENABLED === 'true',
+    amountStroops: parseFaucetAmount(process.env.FAUCET_AMOUNT_USDC),
+    dailyMax: num(process.env.FAUCET_DAILY_MAX, 200),
   }),
 
   vapid: Object.freeze({
@@ -200,4 +212,14 @@ export function parseTrustProxy(raw) {
     throw new Error(`TRUST_PROXY must be a whole number of proxy hops (0-5), got "${raw}"`);
   }
   return n;
+}
+
+export function parseFaucetAmount(raw) {
+  const text = raw === undefined || String(raw).trim() === '' ? '5' : String(raw).trim();
+  const match = /^(\d{1,4})(?:\.(\d{1,7}))?$/.exec(text);
+  const stroops = match ? BigInt(match[1]) * 10_000_000n + BigInt((match[2] || '').padEnd(7, '0')) : 0n;
+  if (stroops <= 0n || stroops > 1_000n * 10_000_000n) {
+    throw new Error(`FAUCET_AMOUNT_USDC must be a plain amount above 0 and at most 1000, got "${raw}"`);
+  }
+  return stroops;
 }

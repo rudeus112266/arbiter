@@ -28,6 +28,7 @@ import {
   feeBumpWithdraw,
   feeBumpWithdrawTo,
 } from './sponsor.js';
+import { claimFaucet, isFaucetEnabled, FaucetError } from './faucet.js';
 import { getStashedQuestion, nextQuestionId } from './pendingQuestions.js';
 import { getOwedOnChain, getStakeOnChain } from './stellarClient.js';
 import { askMetered, getMeteredBalance, depositInstructions } from './metered.js';
@@ -449,6 +450,24 @@ app.post('/sponsor/onboard/submit', rateLimited('sponsor', byIp), async (req, re
     }
     req.log.error({ err }, 'sponsor onboard/submit failed');
     res.status(500).json({ error: 'onboarding submission failed — try again shortly' });
+  }
+});
+
+// Free test USDC, once per wallet. Testnet only — see faucet.js.
+app.post('/sponsor/faucet', rateLimited('faucet', byIp), async (req, res) => {
+  if (!isFaucetEnabled()) return res.status(503).json({ error: 'there is no test USDC faucet on this server' });
+  const { address, token } = req.body || {};
+  if (!requiresAuth(address)) return res.status(400).json({ error: 'address must be a valid Stellar address (G...)' });
+  if (verifySessionToken(token) !== address) {
+    return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
+  }
+  try {
+    const result = await claimFaucet(address);
+    res.status(result.pending ? 202 : 200).json(result);
+  } catch (err) {
+    if (err instanceof FaucetError) return res.status(err.status).json({ error: err.message });
+    req.log.error({ err }, 'faucet claim failed');
+    res.status(503).json({ error: 'the faucet is not available right now — try again shortly' });
   }
 });
 
