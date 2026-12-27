@@ -32,6 +32,21 @@ export function exactMatchVote(submissions) {
   };
 }
 
+/**
+ * Whether enough of the quorum the payer bought agreed: a strict majority of
+ * quorumSize (2 of 3, 2 of 2, 3 of 5). exactMatchVote() and
+ * validateConsensus() only measure agreement among whoever answered, so a
+ * lone answer scores 1 of 1; this measures it against what was paid for.
+ */
+export function quorumReached(matchingWorkerIds, quorumSize) {
+  return new Set(matchingWorkerIds).size * 2 > quorumSize;
+}
+
+/** Whether enough verifiers answered for any majority to be possible. */
+export function turnoutSufficient(answerCount, quorumSize) {
+  return answerCount * 2 > quorumSize;
+}
+
 const REPORT_CONSENSUS_TOOL = {
   name: 'report_consensus',
   description:

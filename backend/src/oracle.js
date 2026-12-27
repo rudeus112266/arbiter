@@ -1,7 +1,7 @@
 import { nextQuestionId, stashQuestion, getStashedQuestion, dropStashedQuestion } from './pendingQuestions.js';
 import { createJob, updateJob, getJob, claimJob } from './jobs.js';
 import { dispatchAndCollect, recordOutcome, getSmoothedOnlineWorkerCount } from './dispatch.js';
-import { reconcile, draftAnswer } from './reconcile.js';
+import { reconcile, draftAnswer, quorumReached, turnoutSufficient } from './reconcile.js';
 import { resolveQuestion, refundQuestion, getQuestionOnChain } from './stellarClient.js';
 import { resolveTier, listTiersForClient, stroopsToUsdc, priceForTier } from './pricing.js';
 import { incrementStat } from './stats.js';
@@ -188,13 +188,17 @@ async function fulfillOracleCall(questionId, pending, tier) {
 
   const result = await reconcile(pending.question, submissions, questionId);
 
-  const shouldResolve =
-    submissions.length > 0 && result.matchingWorkerIds.length > 0 && result.confidence >= config.minConfidence;
-
-  if (shouldResolve) {
+  const hasQuorum = quorumReached(result.matchingWorkerIds, tier.quorumSize);
+  if (hasQuorum && result.confidence >= config.minConfidence) {
     await settleResolved(questionId, submissions, result);
   } else {
-    await settleRefunded(questionId, submissions, result);
+    const reason = hasQuorum || submissions.length === 0 ? undefined : describeMissedQuorum(submissions, result, tier.quorumSize);
+    await settleRefunded(questionId, submissions, { ...result, reason }, {
+      // Too few answers to compare: nobody was shown right or wrong, so
+      // nobody's track record moves. Otherwise answering alone, unopposed,
+      // would be a free way to look like an established worker.
+      scoreWorkers: turnoutSufficient(submissions.length, tier.quorumSize),
+    });
   }
 }
 
@@ -332,7 +336,7 @@ async function settleResolved(questionId, submissions, result) {
   }
 }
 
-async function settleRefunded(questionId, submissions, result) {
+async function settleRefunded(questionId, submissions, result, { scoreWorkers = true } = {}) {
   const hash = await refundQuestion(questionId)
     .then((r) => r.hash)
     .catch((err) => {
@@ -347,7 +351,7 @@ async function settleRefunded(questionId, submissions, result) {
       return null;
     });
 
-  await recordReputationOutcomes(submissions, result.matchingWorkerIds || []);
+  if (scoreWorkers) await recordReputationOutcomes(submissions, result.matchingWorkerIds || []);
   if (hash) {
     await dropStashedQuestion(questionId);
     await incrementStat('refunded');
@@ -363,6 +367,13 @@ async function settleRefunded(questionId, submissions, result) {
     refundTx: hash,
     ...(hash ? {} : { autoRefundAfterLedgers: config.timeoutLedgers }),
   });
+}
+
+function describeMissedQuorum(submissions, result, quorumSize) {
+  const answered = submissions.length;
+  return turnoutSufficient(answered, quorumSize)
+    ? `only ${result.matchingWorkerIds.length} of ${quorumSize} verifiers agreed`
+    : `only ${answered} of ${quorumSize} verifiers answered in time`;
 }
 
 function describeRefundReason(result) {
