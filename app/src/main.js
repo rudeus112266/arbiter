@@ -110,9 +110,12 @@ let ticker = null;
 
 function onQuestion(data) {
   if (!data?.questionId || typeof data.question !== 'string' || !(data.expiresInMs > 0)) return;
+  const wasIdle = !queue.current();
   if (!queue.add(data)) return;
   log(`New question: “${data.question}”`);
+  if (wasIdle) setStatus(el.answerStatus, ''); // about the previous question
   renderQuestion();
+  if (wasIdle) el.question.scrollIntoView({ block: 'nearest' });
 }
 
 /** Shows the current question. Touches the answer box only when the question

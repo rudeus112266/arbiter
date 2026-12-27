@@ -2,7 +2,7 @@ import './pwa.js';
 import { BACKEND_URL } from './backendUrl.js';
 import { askSandbox } from './sandboxAsk.js';
 import { initWalletUi } from './walletUi.js';
-import { createLog } from './ui.js';
+import { createLog, setStatus, sentence, withBusy } from './ui.js';
 import { formatUsdc } from './account.js';
 import { messageOf, errorFromResponse } from './errors.js';
 import { initPaidAskPanel } from './paidAskPanel.js';
@@ -15,6 +15,7 @@ const el = {
   statSpend: document.getElementById('stat-spend'),
   statCount: document.getElementById('stat-count'),
   statSuccess: document.getElementById('stat-success'),
+  questionsStatus: document.getElementById('questions-status'),
   questionList: document.getElementById('question-list'),
   log: document.getElementById('log'),
 };
@@ -36,6 +37,7 @@ const { session, start, refreshAccount } = initWalletUi({
     canPay = false;
     paidAsk.refresh();
     el.dashboard.classList.add('hidden');
+    setStatus(el.questionsStatus, '');
     el.paid.classList.add('hidden');
     render({ questions: [], totalTracked: 0, successRate: null });
   },
@@ -61,31 +63,31 @@ function showNextStep({ ready, balance, canClaim }) {
   else el.nextStep.textContent = 'Your wallet has no test USDC left. Send some to your address (copy it above) to ask people here.';
 }
 
-el.btnRefresh.addEventListener('click', () => loadQuestions());
+el.btnRefresh.addEventListener('click', () => withBusy(el.btnRefresh, 'Loading…', el.questionsStatus, async () => {
+  await Promise.all([loadQuestions(), refreshAccount()]);
+}));
 
 /** `silent` is for page load: never surprise an extension user with a pop-up. */
 async function loadQuestions({ silent = false } = {}) {
   const address = session.getAddress();
   if (!address) return;
-  el.btnRefresh.disabled = true;
   try {
     const res = await session.withSession(
       (token) => fetch(`${BACKEND_URL}/payers/${address}/questions?token=${encodeURIComponent(token)}`),
       { silent },
     );
     if (!res) {
-      log('Press Refresh to load your questions (your wallet will ask you to sign).');
+      setStatus(el.questionsStatus, 'Press Refresh to load your questions. Your wallet will ask you to confirm it is you.');
       return;
     }
     if (!res.ok) throw await errorFromResponse(res, 'the server returned an error');
     const data = await res.json();
     if (session.getAddress() !== address) return; // logged out while loading
     render(data);
-    log(`Loaded ${data.questions.length} question(s) — this address has asked ${data.totalTracked} total.`);
+    setStatus(el.questionsStatus, '');
   } catch (err) {
-    log(`Could not load questions: ${messageOf(err)}`);
-  } finally {
-    el.btnRefresh.disabled = false;
+    setStatus(el.questionsStatus, sentence(`could not load your questions: ${messageOf(err)}`), 'error');
+    log(el.questionsStatus.textContent);
   }
 }
 
@@ -96,7 +98,7 @@ function render(data) {
   el.statCount.textContent = String(data.totalTracked);
   el.statSuccess.textContent = data.successRate === null ? '—' : `${Math.round(data.successRate * 100)}%`;
 
-  el.questionList.innerHTML = '';
+  el.questionList.replaceChildren();
   if (data.questions.length === 0) {
     const li = document.createElement('li');
     li.className = 'muted small';
@@ -123,8 +125,8 @@ function renderQuestionItem(q) {
   qText.textContent = q.question || q.questionId;
   const qMeta = document.createElement('div');
   qMeta.className = 'q-meta';
-  const parts = [q.tier, q.amount ? `${q.amount} USDC` : null];
-  if (q.status === 'settled' && q.outcome === 'resolved') parts.push(`confidence ${q.confidence}`);
+  const parts = [q.tier, q.amount ? `${formatUsdc(q.amount)} USDC` : null];
+  if (q.status === 'settled' && q.outcome === 'resolved') parts.push(`${Math.round(q.confidence * 100)}% confidence`);
   qMeta.textContent = parts.filter(Boolean).join(' · ');
   left.append(qText, qMeta);
 
@@ -140,7 +142,7 @@ function renderQuestionItem(q) {
 
 function describeStatus(q) {
   if (q.status !== 'settled') return { label: 'in progress', cls: 'badge-pending' };
-  if (q.outcome === 'resolved') return { label: 'resolved', cls: 'badge-resolved' };
+  if (q.outcome === 'resolved') return { label: 'answered', cls: 'badge-resolved' };
   return { label: 'refunded', cls: 'badge-refunded' };
 }
 
@@ -151,26 +153,21 @@ if (askForm) {
   const askSubmit = document.getElementById('ask-submit');
   const askStatus = document.getElementById('ask-status');
   const askAnswer = document.getElementById('ask-answer');
-  askForm.addEventListener('submit', async (evt) => {
+  askForm.addEventListener('submit', (evt) => {
     evt.preventDefault();
-    askSubmit.disabled = true;
     askAnswer.classList.add('hidden');
     askAnswer.textContent = '';
-    askStatus.textContent = 'Sending to the sandbox…';
-    try {
-      const r = await askSandbox(askInput.value, { base: BACKEND_URL, onProgress: (m) => { askStatus.textContent = m; } });
+    setStatus(askStatus, 'Sending your sample question…');
+    withBusy(askSubmit, 'Working…', askStatus, async () => {
+      const r = await askSandbox(askInput.value, { base: BACKEND_URL, onProgress: (m) => setStatus(askStatus, m) });
       if (r.outcome === 'resolved') {
-        askStatus.textContent = `Resolved (simulated) · confidence ${r.confidence}`;
+        setStatus(askStatus, 'Simulated answer. No real person saw this question.', 'ok');
         askAnswer.textContent = r.answer;
         askAnswer.classList.remove('hidden');
       } else {
-        askStatus.textContent = `Refunded (simulated) · ${r.reason || 'no consensus'}`;
+        setStatus(askStatus, `The simulated workers did not agree, so a real question would be refunded${r.reason ? ` (${r.reason})` : ''}.`);
       }
-    } catch (err) {
-      askStatus.textContent = `Couldn't get an answer: ${err.message}`;
-    } finally {
-      askSubmit.disabled = false;
-    }
+    });
   });
 }
 

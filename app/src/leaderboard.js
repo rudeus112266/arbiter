@@ -1,10 +1,8 @@
 import './pwa.js';
 import { BACKEND_URL } from './backendUrl.js';
-
-function truncateAddress(id) {
-  if (id.length <= 16 || !id.startsWith('G')) return id;
-  return `${id.slice(0, 6)}…${id.slice(-6)}`;
-}
+import { errorFromResponse, messageOf } from './errors.js';
+import { formatUsdc } from './account.js';
+import { sentence, shortAddress } from './ui.js';
 
 function formatRatio(ratio) {
   return ratio === null ? '—' : `${(ratio * 100).toFixed(1)}%`;
@@ -24,7 +22,7 @@ function renderRow(row, rank) {
 
   const idCell = document.createElement('td');
   idCell.title = row.workerId;
-  idCell.textContent = truncateAddress(row.workerId);
+  idCell.textContent = shortAddress(row.workerId);
 
   const ratioCell = document.createElement('td');
   const ratioSpan = document.createElement('span');
@@ -36,32 +34,40 @@ function renderRow(row, rank) {
   totalCell.textContent = row.totalAnswers;
 
   const stakeCell = document.createElement('td');
-  stakeCell.textContent = `${row.stake} USDC`;
+  stakeCell.textContent = `${formatUsdc(row.stake)} USDC`;
 
   tr.append(rankCell, idCell, ratioCell, totalCell, stakeCell);
   return tr;
 }
 
+function showMessage(tbody, text) {
+  const cell = document.createElement('td');
+  cell.colSpan = 5;
+  cell.className = 'muted small';
+  cell.textContent = text;
+  const tr = document.createElement('tr');
+  tr.append(cell);
+  tbody.replaceChildren(tr);
+}
+
+const refresh = document.getElementById('btn-refresh');
+
 async function loadLeaderboard() {
   const tbody = document.getElementById('leaderboard-body');
-  tbody.innerHTML = '<tr><td colspan="5" class="muted small">Loading…</td></tr>';
-
+  refresh.disabled = true;
+  showMessage(tbody, 'Loading…');
   try {
     const res = await fetch(`${BACKEND_URL}/leaderboard`);
-    if (!res.ok) throw new Error(`backend returned ${res.status}`);
+    if (!res.ok) throw await errorFromResponse(res, 'the server returned an error');
     const { leaderboard } = await res.json();
-
-    if (leaderboard.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted small">No established workers yet.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = '';
-    leaderboard.forEach((row, i) => tbody.appendChild(renderRow(row, i + 1)));
+    if (leaderboard.length === 0) showMessage(tbody, 'Nobody has answered enough questions to be ranked yet.');
+    else tbody.replaceChildren(...leaderboard.map((row, i) => renderRow(row, i + 1)));
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" class="muted small">Failed to load: ${err.message}</td></tr>`;
+    showMessage(tbody, sentence(`could not load the leaderboard: ${messageOf(err)}`));
+  } finally {
+    refresh.disabled = false;
   }
 }
 
-document.getElementById('btn-refresh').addEventListener('click', loadLeaderboard);
+refresh.addEventListener('click', loadLeaderboard);
 loadLeaderboard();

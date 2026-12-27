@@ -4,11 +4,12 @@
 // response: the console needs a live connection to do anything, and stale
 // cached balances or questions would be worse than an honest offline page.
 
-const OFFLINE_CACHE = 'arbiter-offline-v1';
+const OFFLINE_CACHE = 'arbiter-offline-v2';
 const OFFLINE_URL = '/offline.html';
+const OFFLINE_CSS = '/offline.css';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(OFFLINE_CACHE).then((c) => c.add(new Request(OFFLINE_URL, { cache: 'reload' }))));
+  event.waitUntil(caches.open(OFFLINE_CACHE).then((c) => c.addAll([OFFLINE_URL, OFFLINE_CSS].map((u) => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -24,6 +25,10 @@ self.addEventListener('activate', (event) => {
 // Page loads only: network first, offline page if the network fails.
 // Everything else (API calls, SSE, assets) goes straight to the network.
 self.addEventListener('fetch', (event) => {
+  if (new URL(event.request.url).pathname === OFFLINE_CSS) {
+    event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE_CSS)));
+    return;
+  }
   if (event.request.mode !== 'navigate') return;
   event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE_URL)));
 });

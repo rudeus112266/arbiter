@@ -168,35 +168,50 @@ async function renderFees() {
   document.getElementById('fees-total').textContent = totalFeeRevenue;
 }
 
+/** One line of text with an optional bold value; never parses HTML. */
+function line(label, value, { note = '', title } = {}) {
+  const p = document.createElement('p');
+  if (value === undefined) {
+    p.className = 'muted small';
+    p.textContent = label;
+    return p;
+  }
+  const strong = document.createElement('strong');
+  strong.textContent = value;
+  if (title) strong.title = title;
+  p.append(`${label}: `, strong, note);
+  return p;
+}
+
 async function renderTreasury() {
   const panel = document.getElementById('treasury-panel');
   const treasury = await fetchAdmin('/admin/treasury');
   if (!treasury.configured) {
-    panel.innerHTML = '<p class="muted small">PLATFORM_ADDRESS is not configured on the backend.</p>';
+    panel.replaceChildren(line('PLATFORM_ADDRESS is not configured on the backend.'));
     return;
   }
-  panel.innerHTML = `
-    <p>Platform address: <span title="${treasury.platformAddress}">${truncateAddress(treasury.platformAddress)}</span></p>
-    <p>USDC balance: <strong>${treasury.usdcBalance}</strong></p>
-    <p>XLM balance: <strong>${treasury.xlmBalance}</strong> (network fee reserve)</p>
-    <p class="muted small">Read live from Horizon — this is where resolve() sends its platform fee cut directly, so it's independently verifiable on-chain.</p>
-    ${
-      treasury.fiatPool
-        ? `<hr />
-    <p>Fiat pool address: <span title="${treasury.fiatPool.address}">${truncateAddress(treasury.fiatPool.address)}</span></p>
-    <p>USDC balance: <strong>${treasury.fiatPool.usdcBalance}</strong></p>
-    <p class="muted small">Backs every API-key/Stripe question (billing.js) — watch this for low-float 503s before customers hit them.</p>`
-        : '<hr /><p class="muted small">Fiat pool not configured (FIAT_POOL_ADDRESS unset) — the API-key onramp is disabled.</p>'
-    }
-  `;
+  const pool = treasury.fiatPool;
+  panel.replaceChildren(
+    line('Platform address', truncateAddress(treasury.platformAddress), { title: treasury.platformAddress }),
+    line('USDC balance', treasury.usdcBalance),
+    line('XLM balance', treasury.xlmBalance, { note: ' (network fee reserve)' }),
+    line("Read live from Horizon. This is where resolve() sends its platform fee cut directly, so it's independently verifiable on-chain."),
+    document.createElement('hr'),
+    ...(pool
+      ? [
+          line('Fiat pool address', truncateAddress(pool.address), { title: pool.address }),
+          line('USDC balance', pool.usdcBalance),
+          line('Backs every API-key/Stripe question (billing.js). Watch this for low-float 503s before customers hit them.'),
+        ]
+      : [line('Fiat pool not configured (FIAT_POOL_ADDRESS unset): the API-key onramp is disabled.')]),
+  );
 }
 
 function renderBlockchain() {
-  const panel = document.getElementById('blockchain-panel');
-  panel.innerHTML = `
-    <p class="muted small">Static config this backend was started with — not a live query.</p>
-    <p>Backend: <span class="muted small">${BACKEND_URL || window.location.origin}</span></p>
-  `;
+  document.getElementById('blockchain-panel').replaceChildren(
+    line('Static config this backend was started with, not a live query.'),
+    line('Backend', BACKEND_URL || window.location.origin),
+  );
 }
 
 async function renderFraud() {
@@ -299,7 +314,8 @@ document.querySelectorAll('.admin-nav-link[data-view]').forEach((el) => {
   el.addEventListener('click', () => selectView(el.dataset.view));
 });
 
-document.getElementById('btn-admin-login').addEventListener('click', () => {
+document.getElementById('admin-login-form').addEventListener('submit', (evt) => {
+  evt.preventDefault();
   const token = document.getElementById('admin-token-input').value.trim();
   if (!token) return;
   localStorage.setItem(TOKEN_KEY, token);

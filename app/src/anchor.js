@@ -18,6 +18,8 @@
  */
 
 import { BACKEND_URL } from './backendUrl.js';
+import { messageOf } from './errors.js';
+import { setStatus, sentence } from './ui.js';
 const POLL_INTERVAL_MS = 3000;
 const POLL_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -120,7 +122,7 @@ export function initBankWithdraw({ button, status, getAddress, getWallet, getArb
 
   button.addEventListener('click', async () => {
     button.disabled = true;
-    status.textContent = '';
+    setStatus(status, '');
     try {
       const anchorConfig = await ensureAnchorConfig();
       if (!anchorConfig) throw new Error('no fiat anchor is configured on this backend');
@@ -133,6 +135,9 @@ export function initBankWithdraw({ button, status, getAddress, getWallet, getArb
 
       status.textContent = 'Opening the anchor\'s withdrawal form…';
       const { url, id } = await startInteractiveWithdraw(anchorConfig, jwt, address, assetCode);
+      // The address comes from a third party; a javascript: URL would run
+      // with access to this page, wallet key included.
+      if (!/^https:\/\//i.test(url)) throw new Error('the anchor sent an unsafe form address');
       window.open(url, 'arbiter-anchor-withdraw', 'width=480,height=720');
 
       status.textContent = 'Waiting for you to finish the anchor\'s form…';
@@ -168,7 +173,7 @@ export function initBankWithdraw({ button, status, getAddress, getWallet, getArb
         status.textContent = `Anchor reported: ${transaction.status}`;
       }
     } catch (err) {
-      status.textContent = `Bank withdrawal failed: ${err.message}`;
+      setStatus(status, sentence(`bank withdrawal failed: ${messageOf(err)}`), 'error');
     } finally {
       button.disabled = false;
     }

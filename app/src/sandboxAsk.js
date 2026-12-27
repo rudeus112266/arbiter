@@ -28,7 +28,7 @@ export async function askSandbox(question, { base = '', fetchFn = fetch, sleepFn
     if (job.status === 'settled') {
       return { outcome: job.outcome, answer: job.answer ?? null, confidence: job.confidence ?? null, reason: job.reason ?? null };
     }
-    onProgress(job.status === 'reconciling' ? 'Reconciling answers…' : 'Waiting for sandbox workers…');
+    onProgress(job.status === 'reconciling' ? 'Comparing the simulated answers…' : 'Simulated workers are answering…');
     await sleepFn(pollMs);
   }
   throw new Error('timed out waiting for a result');

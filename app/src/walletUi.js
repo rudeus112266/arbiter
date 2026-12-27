@@ -47,7 +47,7 @@ export function initWalletUi({ backendUrl, onLogin, onLogout, onAccount = () => 
     show(el.notice, result.state !== 'ok');
     show(el.noticeRetry, result.state === 'down');
     if (result.state === 'down') el.noticeText.textContent = "Arbiter's server is not answering right now, so logging in and asking questions will not work. Your wallet is safe in this browser.";
-    if (result.state === 'demo') el.noticeText.textContent = 'This is a demo server: you can try the free sample question on the buyer dashboard. Logging in and paying are switched off.';
+    if (result.state === 'demo') el.noticeText.textContent = 'This is a demo server: you can try the free sample question on the “Ask a question” page. Logging in and paying are switched off.';
     onServer(result.state);
     if (result.state === 'ok') await login(session.restore, { silent: true });
   }
