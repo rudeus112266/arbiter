@@ -26,6 +26,8 @@
         </p>
       </header>
 
+      <!--#include wallet.html-->
+
       <section id="panel-ask" class="panel">
         <h2>Ask a question <span class="tag">free sandbox</span></h2>
         <p class="muted small">No wallet or payment: sandbox workers answer and nothing settles on-chain.</p>
@@ -38,21 +40,10 @@
         <p id="ask-answer" class="ask-answer hidden"></p>
       </section>
 
-      <section id="panel-connect" class="panel">
-        <button id="btn-connect">Connect wallet</button>
-        <button id="btn-quick-start" class="secondary">Quick start (no extension needed)</button>
-      </section>
-
       <section id="panel-dashboard" class="panel hidden">
         <div class="row">
-          <div>
-            <strong id="payer-address"></strong>
-            <div class="muted small">connected</div>
-          </div>
-          <div>
-            <button id="btn-refresh" class="secondary">Refresh</button>
-            <button id="btn-logout" class="secondary" type="button">Log out</button>
-          </div>
+          <h2>Your questions</h2>
+          <button id="btn-refresh" class="secondary" type="button">Refresh</button>
         </div>
 
         <div class="dashboard-stats">

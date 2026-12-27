@@ -1,20 +1,14 @@
 import './pwa.js';
 import { BACKEND_URL } from './backendUrl.js';
 import { askSandbox } from './sandboxAsk.js';
-import { createSession } from './session.js';
+import { initWalletUi } from './walletUi.js';
+import { createLog } from './ui.js';
 import { messageOf, errorFromResponse } from './errors.js';
 import { initPaidAskPanel } from './paidAskPanel.js';
 
-const session = createSession({ backendUrl: BACKEND_URL, onStatus: log });
-
 const el = {
-  connect: document.getElementById('panel-connect'),
   dashboard: document.getElementById('panel-dashboard'),
-  btnConnect: document.getElementById('btn-connect'),
-  btnQuickStart: document.getElementById('btn-quick-start'),
-  btnLogout: document.getElementById('btn-logout'),
   btnRefresh: document.getElementById('btn-refresh'),
-  payerAddress: document.getElementById('payer-address'),
   statSpend: document.getElementById('stat-spend'),
   statCount: document.getElementById('stat-count'),
   statSuccess: document.getElementById('stat-success'),
@@ -22,51 +16,22 @@ const el = {
   log: document.getElementById('log'),
 };
 
-function log(message) {
-  const li = document.createElement('li');
-  li.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
-  el.log.prepend(li);
-}
-
-const paidAsk = initPaidAskPanel({ session, backendUrl: BACKEND_URL, onSettled: () => loadQuestions({ silent: true }) });
-
-function setConnectButtonsBusy(busy) {
-  el.btnConnect.disabled = busy;
-  el.btnQuickStart.disabled = busy;
-}
-
-async function login(start, { silent = false } = {}) {
-  setConnectButtonsBusy(true);
-  try {
-    if (await start()) await onLoggedIn({ silent });
-  } catch (err) {
-    log(`Login failed: ${messageOf(err)}`);
-  } finally {
-    setConnectButtonsBusy(false);
-  }
-}
-
-el.btnConnect.addEventListener('click', () => login(session.connectExtension));
-el.btnQuickStart.addEventListener('click', () => login(session.quickStart));
-
-el.btnLogout.addEventListener('click', () => {
-  session.logout();
-  paidAsk.refresh();
-  el.connect.classList.remove('hidden');
-  el.dashboard.classList.add('hidden');
-  render({ questions: [], totalSpend: '0.00', totalTracked: 0, successRate: null });
-  log('Logged out.');
+const log = createLog(el.log);
+const { session, start } = initWalletUi({
+  backendUrl: BACKEND_URL,
+  log,
+  onLogin: async ({ silent }) => {
+    el.dashboard.classList.remove('hidden');
+    paidAsk.refresh();
+    await loadQuestions({ silent });
+  },
+  onLogout: () => {
+    paidAsk.refresh();
+    el.dashboard.classList.add('hidden');
+    render({ questions: [], totalSpend: '0.00', totalTracked: 0, successRate: null });
+  },
 });
-
-async function onLoggedIn({ silent }) {
-  const address = session.getAddress();
-  el.payerAddress.textContent = address;
-  el.connect.classList.add('hidden');
-  el.dashboard.classList.remove('hidden');
-  log(`Logged in as ${address}`);
-  paidAsk.refresh();
-  await loadQuestions({ silent });
-}
+const paidAsk = initPaidAskPanel({ session, backendUrl: BACKEND_URL, onSettled: () => loadQuestions({ silent: true }) });
 
 el.btnRefresh.addEventListener('click', () => loadQuestions());
 
@@ -179,4 +144,4 @@ if (askForm) {
   });
 }
 
-login(session.restore, { silent: true });
+start();

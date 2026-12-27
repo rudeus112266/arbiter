@@ -26,33 +26,7 @@
         </p>
       </header>
 
-      <section id="panel-connect" class="panel">
-        <button id="btn-connect">Connect wallet</button>
-        <button id="btn-quick-start" class="secondary">Quick start (no extension needed)</button>
-        <p class="muted small">
-          Quick start generates a wallet in this browser — non-custodial (only you hold the key,
-          it's just stored locally instead of in an extension), zero setup, zero XLM required.
-        </p>
-      </section>
-
-      <p id="wallet-bar" class="hidden"><button id="btn-logout" class="secondary" type="button">Log out</button></p>
-
-      <section id="panel-backup" class="panel hidden warning">
-        <h2>⚠ Back up your quick-start key</h2>
-        <p>
-          This wallet lives only in this browser. If you clear your browser data, use private
-          browsing, or switch devices, <strong>any staked or accrued USDC on this address is
-          permanently unrecoverable</strong> — there is no password reset and no support line
-          that can get it back. Copy your secret key somewhere safe (a password manager is ideal)
-          before you stake anything or let earnings accrue.
-        </p>
-        <div class="row">
-          <input id="backup-secret" type="password" readonly value="" />
-          <button id="btn-reveal-secret" class="secondary" type="button">Reveal</button>
-          <button id="btn-copy-secret" type="button">Copy</button>
-        </div>
-        <p class="muted small" id="backup-copy-status"></p>
-      </section>
+      <!--#include wallet.html-->
 
       <section id="panel-onboard" class="panel hidden">
         <h2>One more step</h2>
@@ -62,10 +36,7 @@
 
       <section id="panel-online" class="panel hidden">
         <div class="row">
-          <div>
-            <strong id="worker-address"></strong>
-            <div class="muted" id="worker-status">offline</div>
-          </div>
+          <div class="muted" id="worker-status">offline</div>
           <button id="btn-toggle">Go online</button>
         </div>
 

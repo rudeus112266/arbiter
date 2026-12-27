@@ -1,6 +1,6 @@
-import { createSession, NETWORK_PASSPHRASE } from './session.js';
-import { messageOf } from './errors.js';
-import { getLocalWalletSecret } from './localWallet.js';
+import { NETWORK_PASSPHRASE } from './session.js';
+import { initWalletUi } from './walletUi.js';
+import { createLog } from './ui.js';
 import { StrKey } from '@stellar/stellar-sdk';
 import { buildStakeXdr, buildWithdrawXdr, buildWithdrawToXdr } from './contractCalls.js';
 import { stroopsFromUsdcInput } from './units.js';
@@ -11,26 +11,13 @@ import { pollUntil } from './pollUntil.js';
 const HORIZON_URL = import.meta.env.VITE_HORIZON_URL || 'https://horizon-testnet.stellar.org';
 const USDC_ASSET_CODE = import.meta.env.VITE_USDC_ASSET_CODE || 'USDC';
 
-const session = createSession({ backendUrl: BACKEND_URL, onStatus: log });
-
 const el = {
-  connect: document.getElementById('panel-connect'),
-  backup: document.getElementById('panel-backup'),
   onboard: document.getElementById('panel-onboard'),
   online: document.getElementById('panel-online'),
   question: document.getElementById('panel-question'),
   earnings: document.getElementById('panel-earnings'),
-  btnConnect: document.getElementById('btn-connect'),
-  btnQuickStart: document.getElementById('btn-quick-start'),
-  backupSecret: document.getElementById('backup-secret'),
-  btnRevealSecret: document.getElementById('btn-reveal-secret'),
-  btnCopySecret: document.getElementById('btn-copy-secret'),
-  backupCopyStatus: document.getElementById('backup-copy-status'),
   btnOnboard: document.getElementById('btn-onboard'),
-  walletBar: document.getElementById('wallet-bar'),
-  btnLogout: document.getElementById('btn-logout'),
   btnToggle: document.getElementById('btn-toggle'),
-  workerAddress: document.getElementById('worker-address'),
   workerStatus: document.getElementById('worker-status'),
   categoryPicker: document.getElementById('category-picker'),
   questionText: document.getElementById('question-text'),
@@ -61,88 +48,27 @@ const state = {
   earningsTimer: null,
 };
 
-function log(message) {
-  const li = document.createElement('li');
-  const time = new Date().toLocaleTimeString();
-  li.textContent = `[${time}] ${message}`;
-  el.log.prepend(li);
-}
+const log = createLog(el.log);
+const { session, start } = initWalletUi({
+  backendUrl: BACKEND_URL,
+  log,
+  onLogin: routeAfterConnect,
+  onLogout: () => {
+    goOffline();
+    clearInterval(state.earningsTimer);
+    showPanel(null);
+  },
+});
 
 function showPanel(name) {
-  for (const key of ['connect', 'onboard', 'online']) {
+  for (const key of ['onboard', 'online']) {
     el[key].classList.toggle('hidden', key !== name);
   }
   el.earnings.classList.toggle('hidden', name !== 'online');
-  el.walletBar.classList.toggle('hidden', name === 'connect');
 }
 
 function selectedCategories() {
   return [...el.categoryPicker.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value);
-}
-
-// --- Wallet connect (extension) or quick start (local, non-custodial) -----
-
-// Both buttons are disabled while either is working, so two logins can't race.
-function setConnectButtonsBusy(busy) {
-  el.btnConnect.disabled = busy;
-  el.btnQuickStart.disabled = busy;
-}
-
-async function login(start) {
-  setConnectButtonsBusy(true);
-  try {
-    if (await start()) await onLoggedIn();
-  } catch (err) {
-    log(`Login failed: ${messageOf(err)}`);
-  } finally {
-    setConnectButtonsBusy(false);
-  }
-}
-
-el.btnConnect.addEventListener('click', () => login(session.connectExtension));
-el.btnQuickStart.addEventListener('click', () => login(session.quickStart));
-
-el.btnLogout.addEventListener('click', () => {
-  goOffline();
-  clearInterval(state.earningsTimer);
-  session.logout();
-  el.backup.classList.add('hidden');
-  showPanel('connect');
-  log('Logged out.');
-});
-
-function showBackupPanel() {
-  el.backup.classList.remove('hidden');
-  el.backupSecret.value = '••••••••••••••••••••••••••••••••••••••••••••••••••';
-  el.backupSecret.type = 'password';
-  el.backupCopyStatus.textContent = '';
-}
-
-el.btnRevealSecret.addEventListener('click', () => {
-  const revealed = el.backupSecret.type === 'password';
-  if (revealed) el.backupSecret.value = getLocalWalletSecret() || '';
-  el.backupSecret.type = revealed ? 'text' : 'password';
-  el.btnRevealSecret.textContent = revealed ? 'Hide' : 'Reveal';
-});
-
-el.btnCopySecret.addEventListener('click', async () => {
-  const secret = getLocalWalletSecret();
-  if (!secret) return;
-  try {
-    await navigator.clipboard.writeText(secret);
-    el.backupCopyStatus.textContent = 'Copied to clipboard — store it somewhere safe, then clear your clipboard.';
-  } catch (err) {
-    el.backupCopyStatus.textContent = `Could not copy automatically (${err.message}) — reveal and copy it manually.`;
-  }
-});
-
-async function onLoggedIn() {
-  const address = session.getAddress();
-  log(`Logged in as ${address}`);
-  el.workerAddress.textContent = address;
-  if (session.getWalletType() === 'local') showBackupPanel();
-  else el.backup.classList.add('hidden');
-  await routeAfterConnect();
 }
 
 async function hasUsdcTrustline(address) {
@@ -528,4 +454,4 @@ if (el.btnEnablePush) {
   });
 }
 
-login(session.restore);
+start();
