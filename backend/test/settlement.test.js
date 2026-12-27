@@ -3,10 +3,13 @@ import './helpers/chainEnv.js';
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { chain } from './helpers/fakeChain.js';
-import { ask, settled, workersAnswering, allOffline } from './helpers/ask.js';
+import { ask, payer, settled, workersAnswering, allOffline } from './helpers/ask.js';
 import { getReputation } from '../src/dispatch.js';
 import { quorumReached, turnoutSufficient } from '../src/reconcile.js';
 import { getStats } from '../src/stats.js';
+import { getJobStatus } from '../src/oracle.js';
+import { askMetered } from '../src/metered.js';
+import { store } from '../src/store.js';
 
 beforeEach(() => chain.reset());
 afterEach(allOffline);
@@ -71,15 +74,134 @@ describe('quorum', () => {
   });
 });
 
-describe('stats after a settlement', () => {
-  test('one resolved question counts once', async () => {
+/** Runs one question that three workers agree on, and returns what moved. */
+async function agreeing(arrange) {
+  const before = await getStats();
+  const ids = workersAnswering(['four', 'four', 'four']);
+  arrange?.();
+  const job = await settled(await ask());
+  await new Promise((r) => setTimeout(r, 20)); // bookkeeping follows the report
+  const after = await getStats();
+  return {
+    job,
+    rep: await getReputation(ids[0]),
+    resolved: after.totalResolved - before.totalResolved,
+    refunded: after.totalRefunded - before.totalRefunded,
+  };
+}
+
+describe('a settlement whose own result was lost', () => {
+  test('ordinary payout: hash known, counted once', async () => {
+    const r = await agreeing();
+    assert.equal(r.job.outcome, 'resolved');
+    assert.match(r.job.payoutTx, /^[0-9a-f]{64}$/);
+    assert.deepEqual([r.resolved, r.refunded, r.rep], [1, 0, { matched: 1, total: 1 }]);
+  });
+
+  test('resolve() landed but timed out for us: reported as paid, counted once, no refund sent', async () => {
+    const r = await agreeing(() => { chain.behave.resolve = ['late']; });
+    assert.equal(r.job.outcome, 'resolved');
+    assert.equal(r.job.answer, 'four');
+    assert.equal(r.job.payoutTx, null);
+    assert.equal(chain.count('resolve'), 1);
+    assert.ok(!chain.calls.includes('refund'));
+    assert.deepEqual([r.resolved, r.refunded, r.rep], [1, 0, { matched: 1, total: 1 }]);
+  });
+
+  test('resolve() landed, and the first look at the chain fails too: still reported as paid', async () => {
+    const r = await agreeing(() => {
+      chain.behave.resolve = ['late'];
+      chain.readsFail = 1;
+    });
+    assert.equal(r.job.outcome, 'resolved');
+    assert.deepEqual([r.resolved, r.refunded, r.rep], [1, 0, { matched: 1, total: 1 }]);
+  });
+
+  test('the chain cannot be read at all: no outcome is claimed', async () => {
+    const r = await agreeing(() => {
+      chain.behave.resolve = ['late'];
+      chain.readsFail = Infinity;
+    });
+    assert.equal(r.job.outcome, 'settlement_unconfirmed');
+    assert.match(r.job.reason, /could not be confirmed/);
+    assert.deepEqual([r.resolved, r.refunded], [0, 0]);
+  });
+
+  test('resolve() never reached the network: refunded for real', async () => {
+    const r = await agreeing(() => { chain.behave.resolve = ['drop', 'drop']; });
+    assert.equal(r.job.outcome, 'refunded');
+    assert.match(r.job.refundTx, /^[0-9a-f]{64}$/);
+    assert.deepEqual([r.resolved, r.refunded], [0, 1]);
+  });
+
+  test('neither call reached the network: still in escrow, and says so', async () => {
+    const r = await agreeing(() => {
+      chain.behave.resolve = ['drop', 'drop'];
+      chain.behave.refund = ['drop', 'drop'];
+    });
+    assert.equal(r.job.outcome, 'refund_pending_timeout');
+    assert.equal(r.job.autoRefundAfterLedgers > 0, true);
+    assert.deepEqual([r.resolved, r.refunded], [0, 0]);
+  });
+
+  test('refund() landed but timed out for us: reported as refunded, counted once', async () => {
     const before = await getStats();
-    const ids = workersAnswering(['four', 'four', 'four']);
-    await settled(await ask());
+    chain.behave.refund = ['late'];
+    const job = await settled(await ask()); // nobody online
     await new Promise((r) => setTimeout(r, 20));
-    const after = await getStats();
-    assert.equal(after.totalResolved - before.totalResolved, 1);
-    assert.equal(after.totalRefunded, before.totalRefunded);
-    assert.deepEqual(await getReputation(ids[0]), { matched: 1, total: 1 });
+    assert.equal(job.outcome, 'refunded');
+    assert.equal(job.refundTx, null);
+    assert.equal(chain.count('refund'), 1);
+    assert.equal((await getStats()).totalRefunded - before.totalRefunded, 1);
+  });
+
+  test('losing the race to a third-party refund keeps its own label', async () => {
+    const ids = workersAnswering(['four', 'four', 'four']);
+    const id = await ask();
+    chain.questions.get(id).status = 'Refunded';
+    const job = await settled(id);
+    assert.equal(job.outcome, 'lost_race_to_timeout_refund');
+    assert.equal(ids.length, 3);
+  });
+
+  test('a store failure while recording reputation cannot turn a payout into a refund', async () => {
+    const real = store.set;
+    store.set = async (key, ...rest) => {
+      if (key.startsWith('rep:')) throw new Error('store down');
+      return real.call(store, key, ...rest);
+    };
+    try {
+      const r = await agreeing();
+      assert.equal(r.job.outcome, 'resolved');
+      assert.ok(!chain.calls.includes('refund'));
+      assert.equal(r.resolved, 1);
+    } finally {
+      store.set = real;
+    }
+  });
+});
+
+describe('prepaid charge()', () => {
+  test('a charge that landed but timed out for us still gets its question answered', async () => {
+    workersAnswering(['four', 'four', 'four']);
+    chain.behave.charge = ['late'];
+    const { questionId } = await askMetered(payer, 'What is 2+2?', 'standard');
+    assert.equal(chain.count('charge'), 1);
+    assert.equal(chain.questions.get(questionId).payer, payer);
+    assert.equal((await settled(questionId)).outcome, 'resolved');
+  });
+
+  test('a charge that never happened is still an error, and opens no job', async () => {
+    chain.behave.charge = ['drop', 'drop'];
+    await assert.rejects(() => askMetered(payer, 'What is 2+2?', 'standard'), /socket hang up/);
+    assert.equal(chain.questions.size, 0);
+  });
+
+  test('a charge nobody can confirm is an error, not a job', async () => {
+    chain.behave.charge = ['late'];
+    chain.readsFail = Infinity;
+    await assert.rejects(() => askMetered(payer, 'What is 2+2?', 'standard'));
+    const [id] = chain.questions.keys();
+    assert.equal(await getJobStatus(id), null);
   });
 });

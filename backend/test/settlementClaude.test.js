@@ -44,3 +44,13 @@ test('the instant tier has no quorum and is unaffected', async () => {
   assert.equal(job.outcome, 'resolved');
   assert.equal(job.answer, 'four');
 });
+
+test('instant tier: a payout that landed but timed out for us is reported as paid', async () => {
+  claude.reply = ['report_draft', { answer: 'four', confidence: 0.9 }];
+  chain.behave.resolve = ['late'];
+  const job = await settled(await ask({ instant: true }));
+  assert.equal(job.outcome, 'resolved');
+  assert.equal(job.answer, 'four');
+  assert.equal(job.payoutTx, null);
+  assert.ok(!chain.calls.includes('refund'));
+});

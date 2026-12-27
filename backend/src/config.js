@@ -42,6 +42,10 @@ export const config = Object.freeze({
   // after ledger N"); the contract enforces its own stored value regardless.
   timeoutLedgers: num(process.env.TIMEOUT_LEDGERS, 100),
 
+  // Pause between re-reads of a question's on-chain status when a
+  // settlement transaction's own result was lost (see oracle.js).
+  settlementRecheckMs: num(process.env.SETTLEMENT_RECHECK_MS, 3_000),
+
   minConfidence: num(process.env.MIN_CONFIDENCE, 0.6),
 
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
