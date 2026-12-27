@@ -34,6 +34,15 @@ export async function buildStakeXdr(workerAddress, amountStroops) {
   ]);
 }
 
+/** The payer's own escrow payment for one question, at the quoted price. */
+export async function buildSubmitXdr(payerAddress, questionId, amountStroops) {
+  return buildUnsignedCallXdr(payerAddress, 'submit', [
+    new Address(payerAddress).toScVal(),
+    nativeToScVal(BigInt(questionId), { type: 'u64' }),
+    nativeToScVal(BigInt(amountStroops), { type: 'i128' }),
+  ]);
+}
+
 export async function buildWithdrawXdr(workerAddress, amountStroops) {
   return buildUnsignedCallXdr(workerAddress, 'withdraw', [
     new Address(workerAddress).toScVal(),
