@@ -61,7 +61,7 @@ function showNextStep({ ready, balance, canClaim }) {
   el.nextStep.classList.toggle('hidden', canPay);
   if (!ready) el.nextStep.textContent = 'Next step: press “Set up my wallet” above. Then add test USDC and ask people here.';
   else if (canClaim) el.nextStep.textContent = 'Next step: get your free test USDC with the button above. Then you can ask people here.';
-  else el.nextStep.textContent = 'Your wallet has no test USDC left. Send some to your address (copy it above) to ask people here.';
+  else el.nextStep.textContent = 'Your wallet has no test USDC. Send some to your address (copy it above) to ask people here.';
 }
 
 el.btnRefresh.addEventListener('click', () => withBusy(el.btnRefresh, 'Loading…', el.questionsStatus, async () => {

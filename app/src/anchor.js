@@ -19,11 +19,16 @@
 
 import { BACKEND_URL } from './backendUrl.js';
 import { messageOf } from './errors.js';
+import { serverConfig } from './serverConfig.js';
 import { setStatus, sentence } from './ui.js';
 const POLL_INTERVAL_MS = 3000;
 const POLL_TIMEOUT_MS = 5 * 60 * 1000;
 
 async function getAnchorConfig() {
+  // Asked only when the server says it has one: a 503 on every visit would
+  // put an error in everybody's console.
+  const { anchorEnabled } = await serverConfig.loadConfig();
+  if (anchorEnabled !== true) return null;
   const res = await fetch(`${BACKEND_URL}/anchor/config`);
   if (res.status === 503) return null; // no anchor configured on this backend
   if (!res.ok) throw new Error(`failed to load anchor config (${res.status})`);

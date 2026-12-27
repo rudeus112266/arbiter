@@ -207,25 +207,40 @@ function startEarningsRefresh() {
 function stopEarningsRefresh() {
   clearInterval(earningsTimer);
   earningsTimer = null;
+  earningsRead = null;
+  for (const node of [el.owed, el.stake]) node.textContent = 'â€¦';
+  renderTrackRecord({ total: 0 });
 }
 
-async function refreshEarnings() {
+let earningsRead = null; // one read at a time, however slow the network is
+
+function refreshEarnings() {
+  if (!earningsRead) {
+    const mine = readEarnings().finally(() => { if (earningsRead === mine) earningsRead = null; });
+    earningsRead = mine;
+  }
+  return earningsRead;
+}
+
+async function readEarnings() {
   const address = session.getAddress();
   if (!address) return;
-  const read = async (what) => {
-    const res = await fetch(api(`/workers/${address}/${what}`));
+  // Each number appears as soon as it arrives; a slow one holds up no other.
+  const read = async (what, render) => {
+    const res = await fetch(api(`/workers/${address}/${what}`), { signal: AbortSignal.timeout(45_000) });
     if (!res.ok) throw await errorFromResponse(res, `could not read ${what}`);
-    return res.json();
+    const data = await res.json();
+    if (session.getAddress() === address) render(data);
   };
-  const [owed, stake, reputation] = await Promise.allSettled([read('owed'), read('stake'), read('reputation')]);
+  const results = await Promise.allSettled([
+    read('owed', ({ owed }) => { el.owed.textContent = `${formatUsdc(owed)} test USDC`; }),
+    read('stake', ({ stake }) => { el.stake.textContent = `${formatUsdc(stake)} test USDC`; }),
+    read('reputation', renderTrackRecord),
+  ]);
   if (session.getAddress() !== address) return;
-  if (owed.value) el.owed.textContent = `${formatUsdc(owed.value.owed)} test USDC`;
-  if (stake.value) el.stake.textContent = `${formatUsdc(stake.value.stake)} test USDC`;
-  if (reputation.value) renderTrackRecord(reputation.value);
   // Old numbers stay on screen, so say that they are old.
-  const failed = [owed, stake, reputation].some((r) => r.status === 'rejected');
-  const stale = 'Could not update your earnings. Showing the last known amounts.';
-  if (failed) setStatus(el.earningsStatus, stale, 'error');
+  const stale = 'Could not update your earnings just now. Trying again shortly.';
+  if (results.some((r) => r.status === 'rejected')) setStatus(el.earningsStatus, stale, 'error');
   else if (el.earningsStatus.textContent === stale) setStatus(el.earningsStatus, '');
 }
 
@@ -277,6 +292,7 @@ el.withdraw.addEventListener('click', () => withBusy(el.withdraw, 'Withdrawingâ€
   }, 'withdraw');
   setStatus(el.earningsStatus, `${formatUsdc(owed)} test USDC sent to ${beneficiary || 'your wallet'}.`, 'ok');
   log(`${el.earningsStatus.textContent} Transaction ${hash}`);
+  await earningsRead; // may hold numbers from before this transaction
   await Promise.all([refreshEarnings(), refreshAccount()]);
 }));
 
@@ -294,6 +310,7 @@ el.stakeForm.addEventListener('submit', (evt) => {
     setStatus(el.stakeStatus, `${formatUsdc(el.stakeInput.value.trim())} test USDC staked.`, 'ok');
     log(`${el.stakeStatus.textContent} Transaction ${hash}`);
     el.stakeInput.value = '';
+    await earningsRead; // may hold numbers from before this transaction
     await Promise.all([refreshEarnings(), refreshAccount()]);
   });
 });
