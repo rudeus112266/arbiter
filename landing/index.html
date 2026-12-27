@@ -289,16 +289,16 @@
           <details class="faq-item">
             <summary>Why a human quorum instead of just asking an LLM?</summary>
             <p>One LLM call gives you one guess and nobody to disagree with it. Arbiter asks several
-              people and pays only those whose answers match the consensus. If a window closes with
-              fewer answers than the tier asks for, the ones that arrived are used, so check
-              <code>totalAnswers</code> in the result. If you just want a fast lean, the Instant tier
+              people and pays only those whose answers match the consensus. A paid answer needs
+              matching answers from more than half of the verifiers the tier asks for: 2 of 3 on
+              Standard. If you just want a fast lean, the Instant tier
               is an AI draft and is labeled as one.</p>
           </details>
           <details class="faq-item">
             <summary>What happens if verifiers disagree?</summary>
             <p>An LLM compares the answers and treats paraphrases as matches. If that call fails, the
-              answers are compared as text instead. If confidence is below the threshold, or nobody
-              answers in time, your full payment is refunded.</p>
+              answers are compared as text instead. If confidence is below the threshold, or too few
+              verifiers answer in time, your full payment is refunded.</p>
           </details>
           <details class="faq-item">
             <summary>How fast is settlement?</summary>
