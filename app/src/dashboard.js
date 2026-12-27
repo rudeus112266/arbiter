@@ -4,6 +4,7 @@ import { askSandbox } from './sandboxAsk.js';
 import { initWalletUi } from './walletUi.js';
 import { createLog, setStatus, sentence, withBusy } from './ui.js';
 import { formatUsdc } from './account.js';
+import { describeStatus, describeDetails } from './history.js';
 import { messageOf, errorFromResponse } from './errors.js';
 import { initPaidAskPanel } from './paidAskPanel.js';
 
@@ -125,10 +126,15 @@ function renderQuestionItem(q) {
   qText.textContent = q.question || q.questionId;
   const qMeta = document.createElement('div');
   qMeta.className = 'q-meta';
-  const parts = [q.tier, q.amount ? `${formatUsdc(q.amount)} USDC` : null];
-  if (q.status === 'settled' && q.outcome === 'resolved') parts.push(`${Math.round(q.confidence * 100)}% confidence`);
-  qMeta.textContent = parts.filter(Boolean).join(' · ');
-  left.append(qText, qMeta);
+  qMeta.textContent = describeDetails(q, formatUsdc);
+  left.append(qText);
+  if (q.outcome === 'resolved' && q.answer) {
+    const answer = document.createElement('p');
+    answer.className = 'q-answer';
+    answer.textContent = q.answer;
+    left.append(answer);
+  }
+  left.append(qMeta);
 
   const badge = document.createElement('span');
   const { label, cls } = describeStatus(q);
@@ -138,12 +144,6 @@ function renderQuestionItem(q) {
   row.append(left, badge);
   li.appendChild(row);
   return li;
-}
-
-function describeStatus(q) {
-  if (q.status !== 'settled') return { label: 'in progress', cls: 'badge-pending' };
-  if (q.outcome === 'resolved') return { label: 'answered', cls: 'badge-resolved' };
-  return { label: 'refunded', cls: 'badge-refunded' };
 }
 
 // --- Free sandbox ask (works with no wallet, e.g. on a phone) -------------

@@ -92,10 +92,22 @@ export function initWalletUi({ backendUrl, onLogin, onLogout, onAccount = () => 
   el.faucet.addEventListener('click', () => withBusy(el.faucet, 'Sending…', el.status, async () => {
     const address = session.getAddress();
     setStatus(el.status, 'Sending test USDC to your wallet…');
-    const { amount, alreadyClaimed } = await account.claimTestUsdc();
+    const { balance } = await account.load(address);
+    const { amount, pending, alreadyClaimed } = await account.claimTestUsdc();
     faucetDone.add(address);
     if (alreadyClaimed) setStatus(el.status, 'This wallet has already had its free test USDC.');
-    else setStatus(el.status, `${formatUsdc(amount)} test USDC added to your wallet.`, 'ok');
+    else if (pending) {
+      setStatus(el.status, `${formatUsdc(amount)} test USDC is on its way. This can take up to a minute…`);
+      const arrived = await account.waitForFunds(address, balance);
+      if (session.getAddress() !== address) return; // logged out while waiting
+      if (arrived) setStatus(el.status, `${formatUsdc(amount)} test USDC added to your wallet.`, 'ok');
+      else {
+        setStatus(el.status, 'Your test USDC has not arrived yet. Press “Check again” in a minute.');
+        await refreshAccount();
+        show(el.checkAccount, true);
+        return;
+      }
+    } else setStatus(el.status, `${formatUsdc(amount)} test USDC added to your wallet.`, 'ok');
     log(el.status.textContent);
     await refreshAccount();
   }));

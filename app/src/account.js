@@ -74,16 +74,23 @@ export function createAccount({
     }
   }
 
-  /** Resolves { amount } or { alreadyClaimed: true }. */
+  /** Resolves { amount }, { amount, pending: true } when the payment was sent
+   * but is not confirmed yet, or { alreadyClaimed: true }. */
   async function claimTestUsdc() {
     const address = session.getAddress();
     const res = await session.withSession((token) => fetchFn(`${backendUrl}/sponsor/faucet`, post({ address, token })));
     if (res.status === 409) return { alreadyClaimed: true };
     if (!res.ok) throw await errorFromResponse(res, 'could not get test USDC');
-    return { amount: (await res.json()).amount };
+    const { amount, pending } = await res.json();
+    return res.status === 202 || pending ? { amount, pending: true } : { amount };
   }
 
-  return { load, setUp, claimTestUsdc };
+  /** Waits for the balance to go above `before`. Resolves whether it did. */
+  function waitForFunds(address, before) {
+    return pollUntil(async () => Number((await load(address)).balance) > Number(before), { tries: 10, delayMs: 4_000, sleep });
+  }
+
+  return { load, setUp, claimTestUsdc, waitForFunds };
 }
 
 /** "12.5000000" -> "12.50"; keeps more digits only when they matter. */

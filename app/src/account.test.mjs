@@ -97,6 +97,18 @@ test('faucet: paid, already claimed, refused', async () => {
   await assert.rejects(m.account.claimTestUsdc(), /slow down/);
 });
 
+test('faucet: a payment still being confirmed is waited for', async () => {
+  const m = make({
+    '/faucet': () => json(202, { hash: 'h', amount: '10', pending: true }),
+    '/accounts/': [holding(['USDC', ISSUER, '1']), drop, holding(['USDC', ISSUER, '11'])],
+  });
+  assert.deepEqual(await m.account.claimTestUsdc(), { amount: '10', pending: true });
+  assert.equal(await m.account.waitForFunds('GME', '1'), true);
+  assert.equal(m.calls.filter((c) => c === '/accounts/').length, 3);
+  const never = make({ '/accounts/': holding(['USDC', ISSUER, '1']) });
+  assert.equal(await never.account.waitForFunds('GME', '1'), false);
+});
+
 test('formatUsdc', () => {
   assert.equal(formatUsdc('12.5000000'), '12.50');
   assert.equal(formatUsdc('0.0000001'), '0.0000001');

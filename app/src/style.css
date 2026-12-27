@@ -665,3 +665,8 @@ button.link {
     align-content: center;
   }
 }
+.q-answer {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
