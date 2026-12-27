@@ -1,26 +1,16 @@
 import { Contract, TransactionBuilder, Address, nativeToScVal, rpc } from '@stellar/stellar-sdk';
-import { BACKEND_URL } from './backendUrl.js';
+import { serverConfig } from './serverConfig.js';
 
 const SOROBAN_RPC_URL = import.meta.env.VITE_SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
 const NETWORK_PASSPHRASE = import.meta.env.VITE_NETWORK_PASSPHRASE || 'Test SDF Network ; September 2015';
 const BUILD_CONTRACT_ID = import.meta.env.VITE_ORACLE_CONTRACT_ID || '';
 
-let contractIdPromise = null;
 /** The escrow contract: fixed at build time if set, otherwise whatever the
- * backend serving this page is configured with. A failed lookup is retried on
- * the next call instead of being remembered. */
-export function getContractId() {
-  if (BUILD_CONTRACT_ID) return Promise.resolve(BUILD_CONTRACT_ID);
-  if (!contractIdPromise) {
-    contractIdPromise = fetch(`${BACKEND_URL}/config`)
-      .then((res) => (res.ok ? res.json() : {}))
-      .then(({ contractId }) => {
-        if (!contractId) throw new Error('payments are not set up on this server');
-        return contractId;
-      });
-    contractIdPromise.catch(() => { contractIdPromise = null; });
-  }
-  return contractIdPromise;
+ * backend serving this page is configured with. */
+export async function getContractId() {
+  const contractId = BUILD_CONTRACT_ID || (await serverConfig.loadConfig()).contractId;
+  if (!contractId) throw new Error('payments are not set up on this server');
+  return contractId;
 }
 
 let server = null;

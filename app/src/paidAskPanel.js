@@ -1,5 +1,6 @@
 import { createPaidAsk, describeOutcome } from './paidAsk.js';
 import { messageOf } from './errors.js';
+import { serverConfig } from './serverConfig.js';
 
 const $ = (id) => document.getElementById(id);
 const usdc = (amount) => `${Number(amount)} USDC`;
@@ -123,9 +124,11 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
   }));
 
   async function loadOptions() {
-    const getJson = (path) => fetch(`${backendUrl}${path}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [config, stats] = await Promise.all([getJson('/config'), getJson('/stats')]);
-    const tiers = (config?.tiers || []).filter((t) => t.key !== 'instant' || config.instantAvailable);
+    const [config, stats] = await Promise.all([
+      serverConfig.loadConfig(),
+      fetch(`${backendUrl}/stats`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    const tiers = (config.tiers || []).filter((t) => t.key !== 'instant' || config.instantAvailable);
     if (tiers.length) {
       const selected = el.tier.value;
       el.tier.replaceChildren(...tiers.map((t) => {
