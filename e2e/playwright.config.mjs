@@ -10,6 +10,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: 'list',
   use: {
+    actionTimeout: 8_000,
     // The installed Chrome, so nothing is downloaded. Set E2E_CHANNEL=chromium
     // to use Playwright's own build instead.
     channel: process.env.E2E_CHANNEL || 'chrome',

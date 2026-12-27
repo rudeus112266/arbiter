@@ -15,7 +15,8 @@ async function mockJob(page, job) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/welcome/');
+  const res = await page.goto('/welcome/');
+  expect(res.status(), 'the backend serves the landing page').toBe(200);
 });
 
 test('the main button leads to the demo, which returns a labelled result and a next step', async ({ page }) => {
@@ -29,7 +30,7 @@ test('the main button leads to the demo, which returns a labelled result and a n
   await expect(result).toContainText('Nobody researched your question');
   await result.getByRole('link', { name: 'Ask human verifiers in the app' }).click();
   await expect(page).toHaveURL(/\/dashboard\.html$/);
-  await expect(page.getByLabel('Your question').first()).toBeVisible();
+  await expect(page.getByLabel('Your question').filter({ visible: true })).toBeVisible();
 });
 
 test('an AI draft is labelled as one', async ({ page }) => {
