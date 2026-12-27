@@ -1,30 +1,17 @@
 import './pwa.js';
-import {
-  StellarWalletsKit,
-  WalletNetwork,
-  FreighterModule,
-  LobstrModule,
-  xBullModule,
-  HanaModule,
-  AlbedoModule,
-  HotWalletModule,
-} from '@creit.tech/stellar-wallets-kit';
-import { createOrLoadLocalWallet } from './localWallet.js';
-
 import { BACKEND_URL } from './backendUrl.js';
 import { askSandbox } from './sandboxAsk.js';
+import { createSession } from './session.js';
+import { messageOf, errorFromResponse } from './errors.js';
 
-// Same hand-picked module list as the worker console — see main.js.
-const kit = new StellarWalletsKit({
-  network: WalletNetwork.TESTNET,
-  modules: [new FreighterModule(), new LobstrModule(), new xBullModule(), new HanaModule(), new AlbedoModule(), new HotWalletModule()],
-});
+const session = createSession({ backendUrl: BACKEND_URL, onStatus: log });
 
 const el = {
   connect: document.getElementById('panel-connect'),
   dashboard: document.getElementById('panel-dashboard'),
   btnConnect: document.getElementById('btn-connect'),
   btnQuickStart: document.getElementById('btn-quick-start'),
+  btnLogout: document.getElementById('btn-logout'),
   btnRefresh: document.getElementById('btn-refresh'),
   payerAddress: document.getElementById('payer-address'),
   statSpend: document.getElementById('stat-spend'),
@@ -33,8 +20,6 @@ const el = {
   questionList: document.getElementById('question-list'),
   log: document.getElementById('log'),
 };
-
-const state = { address: null, activeWallet: null, sessionToken: null, sessionExpiresAt: 0 };
 
 function log(message) {
   const li = document.createElement('li');
@@ -47,92 +32,60 @@ function setConnectButtonsBusy(busy) {
   el.btnQuickStart.disabled = busy;
 }
 
-/** Proves control of this address once, same primitive as the worker
- * console's ensureSession() — these questions/balance are only readable
- * with a valid session now, not by anyone who just knows the address. */
-async function ensureSession() {
-  if (state.sessionToken && Date.now() < state.sessionExpiresAt - 60_000) return state.sessionToken;
-
-  log('Proving control of your address (one signature)…');
-  const challengeRes = await fetch(`${BACKEND_URL}/payers/${state.address}/session/challenge`, { method: 'POST' });
-  if (!challengeRes.ok) throw new Error((await challengeRes.json()).error || 'failed to get session challenge');
-  const { xdr } = await challengeRes.json();
-
-  const { signedTxXdr } = await state.activeWallet.signTransaction(xdr, {
-    address: state.address,
-    networkPassphrase: WalletNetwork.TESTNET,
-  });
-
-  const sessionRes = await fetch(`${BACKEND_URL}/payers/${state.address}/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ signedXdr: signedTxXdr }),
-  });
-  if (!sessionRes.ok) throw new Error((await sessionRes.json()).error || 'failed to establish session');
-  const { token, expiresAt } = await sessionRes.json();
-  state.sessionToken = token;
-  state.sessionExpiresAt = expiresAt;
-  log('Session established.');
-  return token;
+async function login(start, { silent = false } = {}) {
+  setConnectButtonsBusy(true);
+  try {
+    if (await start()) await onLoggedIn({ silent });
+  } catch (err) {
+    log(`Login failed: ${messageOf(err)}`);
+  } finally {
+    setConnectButtonsBusy(false);
+  }
 }
 
-el.btnConnect.addEventListener('click', async () => {
-  setConnectButtonsBusy(true);
-  try {
-    await kit.openModal({
-      onWalletSelected: async (option) => {
-        kit.setWallet(option.id);
-        const { address } = await kit.getAddress();
-        await activate(kit, address);
-      },
-      onClosed: (err) => {
-        setConnectButtonsBusy(false);
-        if (err) log(`Wallet selection closed: ${err.message}`);
-      },
-    });
-  } catch (err) {
-    setConnectButtonsBusy(false);
-    log(`Wallet connect failed: ${err.message}`);
-  }
+el.btnConnect.addEventListener('click', () => login(session.connectExtension));
+el.btnQuickStart.addEventListener('click', () => login(session.quickStart));
+
+el.btnLogout.addEventListener('click', () => {
+  session.logout();
+  el.connect.classList.remove('hidden');
+  el.dashboard.classList.add('hidden');
+  render({ questions: [], totalSpend: '0.00', totalTracked: 0, successRate: null });
+  log('Logged out.');
 });
 
-el.btnQuickStart.addEventListener('click', async () => {
-  setConnectButtonsBusy(true);
-  try {
-    const localWallet = createOrLoadLocalWallet();
-    const { address } = await localWallet.getAddress();
-    await activate(localWallet, address);
-  } catch (err) {
-    setConnectButtonsBusy(false);
-    log(`Quick start failed: ${err.message}`);
-  }
-});
-
-async function activate(wallet, address) {
-  state.activeWallet = wallet;
-  state.address = address;
+async function onLoggedIn({ silent }) {
+  const address = session.getAddress();
   el.payerAddress.textContent = address;
   el.connect.classList.add('hidden');
   el.dashboard.classList.remove('hidden');
-  log(`Connected ${address}`);
-  await loadQuestions();
-  setConnectButtonsBusy(false);
+  log(`Logged in as ${address}`);
+  await loadQuestions({ silent });
 }
 
-el.btnRefresh.addEventListener('click', loadQuestions);
+el.btnRefresh.addEventListener('click', () => loadQuestions());
 
-async function loadQuestions() {
-  if (!state.address) return;
+/** `silent` is for page load: never surprise an extension user with a pop-up. */
+async function loadQuestions({ silent = false } = {}) {
+  const address = session.getAddress();
+  if (!address) return;
   el.btnRefresh.disabled = true;
   try {
-    const token = await ensureSession();
-    const res = await fetch(`${BACKEND_URL}/payers/${state.address}/questions?token=${encodeURIComponent(token)}`);
-    if (!res.ok) throw new Error(`unexpected status ${res.status}`);
+    const res = await session.withSession(
+      (token) => fetch(`${BACKEND_URL}/payers/${address}/questions?token=${encodeURIComponent(token)}`),
+      { silent },
+    );
+    if (!res) {
+      log('Press Refresh to load your questions (your wallet will ask you to sign).');
+      return;
+    }
+    if (!res.ok) throw await errorFromResponse(res, 'the server returned an error');
     const data = await res.json();
+    if (session.getAddress() !== address) return; // logged out while loading
     render(data);
     log(`Loaded ${data.questions.length} question(s) — this address has asked ${data.totalTracked} total.`);
   } catch (err) {
-    log(`Could not load questions: ${err.message}`);
+    log(`Could not load questions: ${messageOf(err)}`);
   } finally {
     el.btnRefresh.disabled = false;
   }
@@ -220,3 +173,5 @@ if (askForm) {
     }
   });
 }
+
+login(session.restore, { silent: true });

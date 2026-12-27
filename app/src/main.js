@@ -1,14 +1,6 @@
-import {
-  StellarWalletsKit,
-  WalletNetwork,
-  FreighterModule,
-  LobstrModule,
-  xBullModule,
-  HanaModule,
-  AlbedoModule,
-  HotWalletModule,
-} from '@creit.tech/stellar-wallets-kit';
-import { createOrLoadLocalWallet, getLocalWalletSecret } from './localWallet.js';
+import { createSession, NETWORK_PASSPHRASE } from './session.js';
+import { messageOf } from './errors.js';
+import { getLocalWalletSecret } from './localWallet.js';
 import { StrKey } from '@stellar/stellar-sdk';
 import { buildStakeXdr, buildWithdrawXdr, buildWithdrawToXdr } from './contractCalls.js';
 import { stroopsFromUsdcInput } from './units.js';
@@ -19,16 +11,7 @@ import { pollUntil } from './pollUntil.js';
 const HORIZON_URL = import.meta.env.VITE_HORIZON_URL || 'https://horizon-testnet.stellar.org';
 const USDC_ASSET_CODE = import.meta.env.VITE_USDC_ASSET_CODE || 'USDC';
 
-// Hand-picked, not allowAllModules(): explicit about which wallets we
-// support (matching the original spec's list) rather than automatically
-// inheriting whatever the kit adds in a future version — including
-// hardware-wallet adapters (Trezor/Ledger) that pull in a large, more
-// security-sensitive dependency tree we have no use for. See the README
-// for the concrete CVE this sidesteps.
-const kit = new StellarWalletsKit({
-  network: WalletNetwork.TESTNET,
-  modules: [new FreighterModule(), new LobstrModule(), new xBullModule(), new HanaModule(), new AlbedoModule(), new HotWalletModule()],
-});
+const session = createSession({ backendUrl: BACKEND_URL, onStatus: log });
 
 const el = {
   connect: document.getElementById('panel-connect'),
@@ -44,6 +27,8 @@ const el = {
   btnCopySecret: document.getElementById('btn-copy-secret'),
   backupCopyStatus: document.getElementById('backup-copy-status'),
   btnOnboard: document.getElementById('btn-onboard'),
+  walletBar: document.getElementById('wallet-bar'),
+  btnLogout: document.getElementById('btn-logout'),
   btnToggle: document.getElementById('btn-toggle'),
   workerAddress: document.getElementById('worker-address'),
   workerStatus: document.getElementById('worker-status'),
@@ -69,17 +54,11 @@ const el = {
 };
 
 const state = {
-  // Either the StellarWalletsKit instance or a local quick-start wallet —
-  // both expose the same {getAddress, signTransaction} shape, so nothing
-  // downstream needs to know which one is active.
-  activeWallet: null,
-  address: null,
   online: false,
   eventSource: null,
   currentQuestion: null,
   countdownHandle: null,
-  sessionToken: null,
-  sessionExpiresAt: 0,
+  earningsTimer: null,
 };
 
 function log(message) {
@@ -94,6 +73,7 @@ function showPanel(name) {
     el[key].classList.toggle('hidden', key !== name);
   }
   el.earnings.classList.toggle('hidden', name !== 'online');
+  el.walletBar.classList.toggle('hidden', name === 'connect');
 }
 
 function selectedCategories() {
@@ -102,48 +82,33 @@ function selectedCategories() {
 
 // --- Wallet connect (extension) or quick start (local, non-custodial) -----
 
-// A user clicking both connect options in quick succession could otherwise
-// let whichever resolves last silently overwrite the other's in-flight
-// state.activeWallet/state.address — guard against that race by disabling
-// both the instant either one starts, and only re-enabling on failure.
+// Both buttons are disabled while either is working, so two logins can't race.
 function setConnectButtonsBusy(busy) {
   el.btnConnect.disabled = busy;
   el.btnQuickStart.disabled = busy;
 }
 
-el.btnConnect.addEventListener('click', async () => {
+async function login(start) {
   setConnectButtonsBusy(true);
   try {
-    await kit.openModal({
-      onWalletSelected: async (option) => {
-        kit.setWallet(option.id);
-        const { address } = await kit.getAddress();
-        el.backup.classList.add('hidden'); // backup/reveal only applies to the local quick-start wallet
-        await activateWallet(kit, address);
-      },
-      onClosed: (err) => {
-        setConnectButtonsBusy(false);
-        if (err) log(`Wallet selection closed: ${err.message}`);
-      },
-    });
+    if (await start()) await onLoggedIn();
   } catch (err) {
+    log(`Login failed: ${messageOf(err)}`);
+  } finally {
     setConnectButtonsBusy(false);
-    log(`Wallet connect failed: ${err.message}`);
   }
-});
+}
 
-el.btnQuickStart.addEventListener('click', async () => {
-  setConnectButtonsBusy(true);
-  try {
-    const localWallet = createOrLoadLocalWallet();
-    const { address } = await localWallet.getAddress();
-    log('Using a local, browser-held quick-start wallet (non-custodial — the key never leaves this browser).');
-    showBackupPanel();
-    await activateWallet(localWallet, address);
-  } catch (err) {
-    setConnectButtonsBusy(false);
-    log(`Quick start failed: ${err.message}`);
-  }
+el.btnConnect.addEventListener('click', () => login(session.connectExtension));
+el.btnQuickStart.addEventListener('click', () => login(session.quickStart));
+
+el.btnLogout.addEventListener('click', () => {
+  goOffline();
+  clearInterval(state.earningsTimer);
+  session.logout();
+  el.backup.classList.add('hidden');
+  showPanel('connect');
+  log('Logged out.');
 });
 
 function showBackupPanel() {
@@ -171,13 +136,13 @@ el.btnCopySecret.addEventListener('click', async () => {
   }
 });
 
-async function activateWallet(wallet, address) {
-  state.activeWallet = wallet;
-  state.address = address;
-  log(`Connected wallet ${address}`);
+async function onLoggedIn() {
+  const address = session.getAddress();
+  log(`Logged in as ${address}`);
   el.workerAddress.textContent = address;
+  if (session.getWalletType() === 'local') showBackupPanel();
+  else el.backup.classList.add('hidden');
   await routeAfterConnect();
-  setConnectButtonsBusy(false);
 }
 
 async function hasUsdcTrustline(address) {
@@ -190,16 +155,21 @@ async function hasUsdcTrustline(address) {
 
 async function routeAfterConnect() {
   try {
-    const ready = await hasUsdcTrustline(state.address);
+    const ready = await hasUsdcTrustline(session.getAddress());
     showPanel(ready ? 'online' : 'onboard');
     if (ready) {
-      refreshEarnings();
-      setInterval(refreshEarnings, 20_000);
+      startEarningsRefresh();
     }
   } catch (err) {
     log(`Trustline check failed (${err.message}) — assuming onboarding is needed`);
     showPanel('onboard');
   }
+}
+
+function startEarningsRefresh() {
+  clearInterval(state.earningsTimer);
+  state.earningsTimer = setInterval(refreshEarnings, 20_000);
+  refreshEarnings();
 }
 
 // --- Sponsored onboarding (zero XLM required) ------------------------------
@@ -214,16 +184,13 @@ el.btnOnboard.addEventListener('click', async () => {
     const buildRes = await fetch(`${BACKEND_URL}/sponsor/onboard/build`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ address: state.address }),
+      body: JSON.stringify({ address: session.getAddress() }),
     });
     if (!buildRes.ok) throw new Error((await buildRes.json()).error || `build failed: ${buildRes.status}`);
     const { xdr } = await buildRes.json();
 
     log('Signing onboarding transaction with your wallet…');
-    const { signedTxXdr } = await state.activeWallet.signTransaction(xdr, {
-      address: state.address,
-      networkPassphrase: WalletNetwork.TESTNET,
-    });
+    const { signedTxXdr } = await session.signTransaction(xdr);
 
     log('Submitting sponsored onboarding transaction…');
     mayHaveLanded = true;
@@ -241,7 +208,7 @@ el.btnOnboard.addEventListener('click', async () => {
 
     log(`Onboarded — account created and USDC trustline opened (tx ${hash}), zero XLM spent by you.`);
     showPanel('online');
-    refreshEarnings();
+    startEarningsRefresh();
   } catch (err) {
     // The submit can time out on our side yet still land on-chain. Check the
     // chain before telling the user to retry: a second attempt can never
@@ -251,10 +218,10 @@ el.btnOnboard.addEventListener('click', async () => {
       return;
     }
     log('Onboarding reply didn\'t arrive — checking the network to see if it went through…');
-    if (await pollUntil(() => hasUsdcTrustline(state.address))) {
+    if (await pollUntil(() => hasUsdcTrustline(session.getAddress()))) {
       log('Onboarded — your account and USDC trustline are on-chain.');
       showPanel('online');
-      refreshEarnings();
+      startEarningsRefresh();
     } else {
       log(`Onboarding failed: ${err.message}`);
     }
@@ -280,42 +247,10 @@ el.btnToggle.addEventListener('click', async () => {
   }
 });
 
-/** Proves control of this address once (a single signTransaction prompt,
- * same primitive already used for onboarding/staking — never signMessage,
- * whose conventions vary across wallets), then reuses the resulting bearer
- * session for both the SSE connection and every answer submission until it
- * expires. This exists because the backend now REQUIRES it for any
- * real-address workerId — see workerAuth.js. */
-async function ensureSession() {
-  if (state.sessionToken && Date.now() < state.sessionExpiresAt - 60_000) return state.sessionToken;
-
-  log('Proving control of your address (one signature)…');
-  const challengeRes = await fetch(`${BACKEND_URL}/workers/${state.address}/session/challenge`, { method: 'POST' });
-  if (!challengeRes.ok) throw new Error((await challengeRes.json()).error || 'failed to get session challenge');
-  const { xdr } = await challengeRes.json();
-
-  const { signedTxXdr } = await state.activeWallet.signTransaction(xdr, {
-    address: state.address,
-    networkPassphrase: WalletNetwork.TESTNET,
-  });
-
-  const sessionRes = await fetch(`${BACKEND_URL}/workers/${state.address}/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ signedXdr: signedTxXdr }),
-  });
-  if (!sessionRes.ok) throw new Error((await sessionRes.json()).error || 'failed to establish session');
-  const { token, expiresAt } = await sessionRes.json();
-  state.sessionToken = token;
-  state.sessionExpiresAt = expiresAt;
-  log('Session established — you can answer questions as yourself, and only yourself.');
-  return token;
-}
-
 async function goOnline() {
-  const token = await ensureSession();
+  const token = await session.ensureSession();
   const categories = selectedCategories();
-  const qs = new URLSearchParams({ worker: state.address, token });
+  const qs = new URLSearchParams({ worker: session.getAddress(), token });
   if (categories.length) qs.set('categories', categories.join(','));
 
   const es = new EventSource(`${BACKEND_URL}/app/events?${qs.toString()}`);
@@ -397,13 +332,15 @@ el.answerForm.addEventListener('submit', async (evt) => {
   el.btnAnswer.disabled = true;
   el.answerInput.disabled = true;
   try {
-    const res = await fetch(`${BACKEND_URL}/app/answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ questionId: q.questionId, workerId: state.address, answer, token: state.sessionToken }),
-    });
+    const res = await session.withSession((token) =>
+      fetch(`${BACKEND_URL}/app/answer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId: q.questionId, workerId: session.getAddress(), answer, token }),
+      }),
+    );
     if (res.status === 401) {
-      log('Session expired or invalid — go offline and back online to re-authenticate.');
+      log('Your login was rejected. Log out and log in again.');
     } else if (res.status === 409) {
       log('Answer rejected — question already closed, expired, or already answered');
     } else if (!res.ok) {
@@ -425,12 +362,12 @@ el.answerForm.addEventListener('submit', async (evt) => {
 // (losing answers forfeit a slice of it); never required to participate.
 
 async function refreshEarnings() {
-  if (!state.address) return;
+  if (!session.getAddress()) return;
   try {
     const [owedRes, stakeRes, repRes] = await Promise.all([
-      fetch(`${BACKEND_URL}/workers/${state.address}/owed`),
-      fetch(`${BACKEND_URL}/workers/${state.address}/stake`),
-      fetch(`${BACKEND_URL}/workers/${state.address}/reputation`),
+      fetch(`${BACKEND_URL}/workers/${session.getAddress()}/owed`),
+      fetch(`${BACKEND_URL}/workers/${session.getAddress()}/stake`),
+      fetch(`${BACKEND_URL}/workers/${session.getAddress()}/reputation`),
     ]);
     if (owedRes.ok) el.owedAmount.textContent = `${(await owedRes.json()).owed} USDC`;
     if (stakeRes.ok) el.stakeAmount.textContent = `${(await stakeRes.json()).stake} USDC`;
@@ -461,25 +398,22 @@ el.btnWithdraw.addEventListener('click', async () => {
       throw new Error('payout address is not a valid Stellar public key');
     }
 
-    const owedRes = await fetch(`${BACKEND_URL}/workers/${state.address}/owed`);
+    const owedRes = await fetch(`${BACKEND_URL}/workers/${session.getAddress()}/owed`);
     if (!owedRes.ok) throw new Error(`could not look up accrued balance: ${owedRes.status}`);
     const { owedStroops } = await owedRes.json();
     if (BigInt(owedStroops) <= 0n) throw new Error('nothing accrued to withdraw yet');
 
     log('Building withdraw transaction…');
     const xdr = beneficiary
-      ? await buildWithdrawToXdr(state.address, beneficiary, owedStroops)
-      : await buildWithdrawXdr(state.address, owedStroops);
-    const { signedTxXdr } = await state.activeWallet.signTransaction(xdr, {
-      address: state.address,
-      networkPassphrase: WalletNetwork.TESTNET,
-    });
+      ? await buildWithdrawToXdr(session.getAddress(), beneficiary, owedStroops)
+      : await buildWithdrawXdr(session.getAddress(), owedStroops);
+    const { signedTxXdr } = await session.signTransaction(xdr);
     const res = await fetch(`${BACKEND_URL}/sponsor/withdraw`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         xdr: signedTxXdr,
-        workerAddress: state.address,
+        workerAddress: session.getAddress(),
         amountStroops: owedStroops,
         ...(beneficiary ? { beneficiaryAddress: beneficiary } : {}),
       }),
@@ -498,10 +432,10 @@ el.btnWithdraw.addEventListener('click', async () => {
 initBankWithdraw({
   button: el.btnWithdrawBank,
   status: el.bankWithdrawStatus,
-  getAddress: () => state.address,
-  getWallet: () => state.activeWallet,
-  getArbiterSessionToken: ensureSession,
-  networkPassphrase: WalletNetwork.TESTNET,
+  getAddress: session.getAddress,
+  getWallet: () => session,
+  getArbiterSessionToken: session.ensureSession,
+  networkPassphrase: NETWORK_PASSPHRASE,
   assetCode: USDC_ASSET_CODE,
 });
 
@@ -511,15 +445,12 @@ el.stakeForm.addEventListener('submit', async (evt) => {
   try {
     const amountStroops = stroopsFromUsdcInput(el.stakeInput.value);
     log(`Building stake transaction for ${el.stakeInput.value} USDC…`);
-    const xdr = await buildStakeXdr(state.address, amountStroops);
-    const { signedTxXdr } = await state.activeWallet.signTransaction(xdr, {
-      address: state.address,
-      networkPassphrase: WalletNetwork.TESTNET,
-    });
+    const xdr = await buildStakeXdr(session.getAddress(), amountStroops);
+    const { signedTxXdr } = await session.signTransaction(xdr);
     const res = await fetch(`${BACKEND_URL}/sponsor/stake`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ xdr: signedTxXdr, workerAddress: state.address, amountStroops: amountStroops.toString() }),
+      body: JSON.stringify({ xdr: signedTxXdr, workerAddress: session.getAddress(), amountStroops: amountStroops.toString() }),
     });
     if (!res.ok) throw new Error((await res.json()).error || `stake failed: ${res.status}`);
     const { hash } = await res.json();
@@ -553,7 +484,7 @@ function urlBase64ToUint8Array(base64String) {
 
 if (el.btnEnablePush) {
   el.btnEnablePush.addEventListener('click', async () => {
-    if (!state.address) return;
+    if (!session.getAddress()) return;
     el.btnEnablePush.disabled = true;
     try {
       if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -571,7 +502,7 @@ if (el.btnEnablePush) {
       // answering a question — a subscription silently redirects this
       // worker's notifications, so it can't be left open to anyone who
       // just knows the address.
-      const token = await ensureSession();
+      const token = await session.ensureSession();
 
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.subscribe({
@@ -579,7 +510,7 @@ if (el.btnEnablePush) {
         applicationServerKey: urlBase64ToUint8Array(publicKey),
       });
 
-      const res = await fetch(`${BACKEND_URL}/workers/${state.address}/push-subscribe`, {
+      const res = await fetch(`${BACKEND_URL}/workers/${session.getAddress()}/push-subscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subscription: subscription.toJSON(), categories: selectedCategories(), token }),
@@ -596,3 +527,5 @@ if (el.btnEnablePush) {
     }
   });
 }
+
+login(session.restore);
