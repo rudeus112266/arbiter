@@ -22,8 +22,8 @@ function getServer() {
 /** Builds a simulated+assembled (but unsigned) contract-call transaction
  * for `sourceAddress` to sign with their own wallet. Uses a nominal fee —
  * the worker never actually pays it, since these calls are always relayed
- * through a /sponsor/* fee-bump endpoint so a zero-XLM worker can stake and
- * withdraw just like they can answer questions. */
+ * through a /sponsor/* fee-bump endpoint so a zero-XLM worker can withdraw
+ * just like they can answer questions. */
 async function buildUnsignedCallXdr(sourceAddress, method, args) {
   const srv = getServer();
   const account = await srv.getAccount(sourceAddress);
@@ -34,13 +34,6 @@ async function buildUnsignedCallXdr(sourceAddress, method, args) {
     .build();
   const prepared = await srv.prepareTransaction(tx);
   return prepared.toXDR();
-}
-
-export async function buildStakeXdr(workerAddress, amountStroops) {
-  return buildUnsignedCallXdr(workerAddress, 'stake', [
-    new Address(workerAddress).toScVal(),
-    nativeToScVal(BigInt(amountStroops), { type: 'i128' }),
-  ]);
 }
 
 /** The payer's own escrow payment for one question, at the quoted price. */

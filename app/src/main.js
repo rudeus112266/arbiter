@@ -7,7 +7,6 @@ import { createDispatchStream } from './dispatchStream.js';
 import { createQuestionQueue } from './questionQueue.js';
 import { formatUsdc } from './account.js';
 import { serverConfig } from './serverConfig.js';
-import { stroopsFromUsdcInput } from './units.js';
 import { initBankWithdraw } from './anchor.js';
 import { BACKEND_URL } from './backendUrl.js';
 
@@ -18,9 +17,8 @@ const el = {
   online: $('panel-online'), toggle: $('btn-toggle'), workerStatus: $('worker-status'), onlineStatus: $('online-status'), categories: $('category-picker'),
   question: $('panel-question'), questionText: $('question-text'), questionMore: $('question-more'), timerBar: $('timer-bar'), timerText: $('timer-text'),
   answerForm: $('answer-form'), answerInput: $('answer-input'), answerBtn: $('btn-answer'), answerStatus: $('answer-status'),
-  earnings: $('panel-earnings'), owed: $('owed-amount'), stake: $('stake-amount'), trackRecord: $('track-record-summary'), earningsStatus: $('earnings-status'),
+  earnings: $('panel-earnings'), owed: $('owed-amount'), trackRecord: $('track-record-summary'), earningsStatus: $('earnings-status'),
   withdraw: $('btn-withdraw'), withdrawBank: $('btn-withdraw-bank'), bankStatus: $('bank-withdraw-status'), beneficiary: $('withdraw-beneficiary-input'),
-  stakeForm: $('stake-form'), stakeInput: $('stake-input'), stakeBtn: $('btn-stake'), stakeStatus: $('stake-status'),
   pushRow: $('push-row'), push: $('btn-enable-push'), pushStatus: $('push-status'),
 };
 
@@ -46,7 +44,7 @@ const { session, start, refreshAccount } = initWalletUi({
     clearQuestions();
     stopEarningsRefresh();
     unsubscribeFromPush();
-    for (const node of [el.onlineStatus, el.answerStatus, el.earningsStatus, el.stakeStatus]) setStatus(node, '');
+    for (const node of [el.onlineStatus, el.answerStatus, el.earningsStatus]) setStatus(node, '');
     show(el.online, false);
     show(el.earnings, false);
   },
@@ -208,7 +206,7 @@ function stopEarningsRefresh() {
   clearInterval(earningsTimer);
   earningsTimer = null;
   earningsRead = null;
-  for (const node of [el.owed, el.stake]) node.textContent = '…';
+  el.owed.textContent = '…';
   renderTrackRecord({ total: 0 });
 }
 
@@ -234,7 +232,6 @@ async function readEarnings() {
   };
   const results = await Promise.allSettled([
     read('owed', ({ owed }) => { el.owed.textContent = `${formatUsdc(owed)} test USDC`; }),
-    read('stake', ({ stake }) => { el.stake.textContent = `${formatUsdc(stake)} test USDC`; }),
     read('reputation', renderTrackRecord),
   ]);
   if (session.getAddress() !== address) return;
@@ -295,25 +292,6 @@ el.withdraw.addEventListener('click', () => withBusy(el.withdraw, 'Withdrawing�
   await earningsRead; // may hold numbers from before this transaction
   await Promise.all([refreshEarnings(), refreshAccount()]);
 }));
-
-el.stakeForm.addEventListener('submit', (evt) => {
-  evt.preventDefault();
-  withBusy(el.stakeBtn, 'Staking…', el.stakeStatus, async () => {
-    setStatus(el.stakeStatus, '');
-    const address = session.getAddress();
-    const amountStroops = stroopsFromUsdcInput(el.stakeInput.value);
-    if (amountStroops <= 0n) throw new Error('enter an amount above zero.');
-    setStatus(el.stakeStatus, 'Preparing your stake…');
-    const { buildStakeXdr } = await import('./contractCalls.js');
-    const { signedTxXdr } = await session.signTransaction(await buildStakeXdr(address, amountStroops));
-    const { hash } = await relay('/sponsor/stake', { xdr: signedTxXdr, workerAddress: address, amountStroops: amountStroops.toString() }, 'stake');
-    setStatus(el.stakeStatus, `${formatUsdc(el.stakeInput.value.trim())} test USDC staked.`, 'ok');
-    log(`${el.stakeStatus.textContent} Transaction ${hash}`);
-    el.stakeInput.value = '';
-    await earningsRead; // may hold numbers from before this transaction
-    await Promise.all([refreshEarnings(), refreshAccount()]);
-  });
-});
 
 initBankWithdraw({
   button: el.withdrawBank,
