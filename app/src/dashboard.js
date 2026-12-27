@@ -3,11 +3,14 @@ import { BACKEND_URL } from './backendUrl.js';
 import { askSandbox } from './sandboxAsk.js';
 import { initWalletUi } from './walletUi.js';
 import { createLog } from './ui.js';
+import { formatUsdc } from './account.js';
 import { messageOf, errorFromResponse } from './errors.js';
 import { initPaidAskPanel } from './paidAskPanel.js';
 
 const el = {
+  paid: document.getElementById('panel-paid'),
   dashboard: document.getElementById('panel-dashboard'),
+  nextStep: document.getElementById('paid-next-step'),
   btnRefresh: document.getElementById('btn-refresh'),
   statSpend: document.getElementById('stat-spend'),
   statCount: document.getElementById('stat-count'),
@@ -16,22 +19,47 @@ const el = {
   log: document.getElementById('log'),
 };
 
+let canPay = false;
 const log = createLog(el.log);
-const { session, start } = initWalletUi({
+const { session, start, refreshAccount } = initWalletUi({
   backendUrl: BACKEND_URL,
   log,
   onLogin: async ({ silent }) => {
     el.dashboard.classList.remove('hidden');
+    el.paid.classList.remove('hidden');
     paidAsk.refresh();
     await loadQuestions({ silent });
   },
+  onAccount: showNextStep,
+  onServer: (state) => { document.getElementById('ask-submit').disabled = state === 'down'; },
   onLogout: () => {
+    canPay = false;
     paidAsk.refresh();
     el.dashboard.classList.add('hidden');
-    render({ questions: [], totalSpend: '0.00', totalTracked: 0, successRate: null });
+    el.paid.classList.add('hidden');
+    render({ questions: [], totalTracked: 0, successRate: null });
   },
 });
-const paidAsk = initPaidAskPanel({ session, backendUrl: BACKEND_URL, onSettled: () => loadQuestions({ silent: true }) });
+const paidAsk = initPaidAskPanel({ session, backendUrl: BACKEND_URL, onSettled: () => {
+  loadQuestions({ silent: true });
+  refreshAccount();
+} });
+
+/** Paying needs a set-up wallet with test USDC in it. Until then the paid
+ * form is replaced by the one thing to do next. Once shown it stays: the last
+ * result must not vanish because that question used up the balance. */
+function showNextStep({ ready, balance, canClaim }) {
+  const unfinishedPayment = !document.getElementById('paid-resume').classList.contains('hidden');
+  if (!canPay && ((ready && Number(balance) > 0) || unfinishedPayment)) {
+    canPay = true;
+    paidAsk.refresh();
+  }
+  document.getElementById('panel-paid-ask').classList.toggle('hidden', !canPay);
+  el.nextStep.classList.toggle('hidden', canPay);
+  if (!ready) el.nextStep.textContent = 'Next step: press “Set up my wallet” above. Then add test USDC and ask people here.';
+  else if (canClaim) el.nextStep.textContent = 'Next step: get your free test USDC with the button above. Then you can ask people here.';
+  else el.nextStep.textContent = 'Your wallet has no test USDC left. Send some to your address (copy it above) to ask people here.';
+}
 
 el.btnRefresh.addEventListener('click', () => loadQuestions());
 
@@ -62,7 +90,9 @@ async function loadQuestions({ silent = false } = {}) {
 }
 
 function render(data) {
-  el.statSpend.textContent = `${data.totalSpend} USDC`;
+  // Refunded questions cost nothing, so they are not "spent".
+  const spent = data.questions.filter((q) => q.outcome === 'resolved').reduce((sum, q) => sum + Number(q.amount || 0), 0);
+  el.statSpend.textContent = `${formatUsdc(spent.toFixed(7))} USDC`;
   el.statCount.textContent = String(data.totalTracked);
   el.statSuccess.textContent = data.successRate === null ? '—' : `${Math.round(data.successRate * 100)}%`;
 
@@ -130,11 +160,11 @@ if (askForm) {
     try {
       const r = await askSandbox(askInput.value, { base: BACKEND_URL, onProgress: (m) => { askStatus.textContent = m; } });
       if (r.outcome === 'resolved') {
-        askStatus.textContent = `Resolved (sandbox) · confidence ${r.confidence}`;
+        askStatus.textContent = `Resolved (simulated) · confidence ${r.confidence}`;
         askAnswer.textContent = r.answer;
         askAnswer.classList.remove('hidden');
       } else {
-        askStatus.textContent = `Refunded (sandbox) · ${r.reason || 'no consensus'}`;
+        askStatus.textContent = `Refunded (simulated) · ${r.reason || 'no consensus'}`;
       }
     } catch (err) {
       askStatus.textContent = `Couldn't get an answer: ${err.message}`;

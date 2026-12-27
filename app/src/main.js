@@ -7,16 +7,12 @@ import { stroopsFromUsdcInput } from './units.js';
 import { initBankWithdraw } from './anchor.js';
 
 import { BACKEND_URL } from './backendUrl.js';
-import { pollUntil } from './pollUntil.js';
-const HORIZON_URL = import.meta.env.VITE_HORIZON_URL || 'https://horizon-testnet.stellar.org';
 const USDC_ASSET_CODE = import.meta.env.VITE_USDC_ASSET_CODE || 'USDC';
 
 const el = {
-  onboard: document.getElementById('panel-onboard'),
   online: document.getElementById('panel-online'),
   question: document.getElementById('panel-question'),
   earnings: document.getElementById('panel-earnings'),
-  btnOnboard: document.getElementById('btn-onboard'),
   btnToggle: document.getElementById('btn-toggle'),
   workerStatus: document.getElementById('worker-status'),
   categoryPicker: document.getElementById('category-picker'),
@@ -49,47 +45,29 @@ const state = {
 };
 
 const log = createLog(el.log);
-const { session, start } = initWalletUi({
+const { session, start, refreshAccount } = initWalletUi({
   backendUrl: BACKEND_URL,
   log,
-  onLogin: routeAfterConnect,
+  onLogin: () => {},
+  onAccount: ({ ready }) => {
+    showPanels(ready);
+    if (ready && !state.earningsTimer) startEarningsRefresh();
+  },
   onLogout: () => {
     goOffline();
     clearInterval(state.earningsTimer);
-    showPanel(null);
+    state.earningsTimer = null;
+    showPanels(false);
   },
 });
 
-function showPanel(name) {
-  for (const key of ['onboard', 'online']) {
-    el[key].classList.toggle('hidden', key !== name);
-  }
-  el.earnings.classList.toggle('hidden', name !== 'online');
+function showPanels(visible) {
+  el.online.classList.toggle('hidden', !visible);
+  el.earnings.classList.toggle('hidden', !visible);
 }
 
 function selectedCategories() {
   return [...el.categoryPicker.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value);
-}
-
-async function hasUsdcTrustline(address) {
-  const res = await fetch(`${HORIZON_URL}/accounts/${address}`);
-  if (res.status === 404) return false; // account doesn't exist on-chain at all yet
-  if (!res.ok) throw new Error(`Horizon returned ${res.status}`);
-  const account = await res.json();
-  return (account.balances || []).some((b) => b.asset_code === USDC_ASSET_CODE);
-}
-
-async function routeAfterConnect() {
-  try {
-    const ready = await hasUsdcTrustline(session.getAddress());
-    showPanel(ready ? 'online' : 'onboard');
-    if (ready) {
-      startEarningsRefresh();
-    }
-  } catch (err) {
-    log(`Trustline check failed (${err.message}) — assuming onboarding is needed`);
-    showPanel('onboard');
-  }
 }
 
 function startEarningsRefresh() {
@@ -97,64 +75,6 @@ function startEarningsRefresh() {
   state.earningsTimer = setInterval(refreshEarnings, 20_000);
   refreshEarnings();
 }
-
-// --- Sponsored onboarding (zero XLM required) ------------------------------
-
-el.btnOnboard.addEventListener('click', async () => {
-  el.btnOnboard.disabled = true;
-  // True once the signed tx may have reached the network: the submit
-  // request was sent and didn't come back with a definite 4xx rejection.
-  let mayHaveLanded = false;
-  try {
-    log('Building sponsored onboarding transaction…');
-    const buildRes = await fetch(`${BACKEND_URL}/sponsor/onboard/build`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ address: session.getAddress() }),
-    });
-    if (!buildRes.ok) throw new Error((await buildRes.json()).error || `build failed: ${buildRes.status}`);
-    const { xdr } = await buildRes.json();
-
-    log('Signing onboarding transaction with your wallet…');
-    const { signedTxXdr } = await session.signTransaction(xdr);
-
-    log('Submitting sponsored onboarding transaction…');
-    mayHaveLanded = true;
-    const submitRes = await fetch(`${BACKEND_URL}/sponsor/onboard/submit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ xdr: signedTxXdr }),
-    });
-    if (!submitRes.ok) {
-      if (submitRes.status < 500) mayHaveLanded = false; // validation/auth rejection: never sent
-      const body = await submitRes.json().catch(() => ({}));
-      throw new Error(body.error || `submit failed: ${submitRes.status}`);
-    }
-    const { hash } = await submitRes.json();
-
-    log(`Onboarded — account created and USDC trustline opened (tx ${hash}), zero XLM spent by you.`);
-    showPanel('online');
-    startEarningsRefresh();
-  } catch (err) {
-    // The submit can time out on our side yet still land on-chain. Check the
-    // chain before telling the user to retry: a second attempt can never
-    // succeed once the account exists, so "try again" would be a dead end.
-    if (!mayHaveLanded) {
-      log(`Onboarding failed: ${err.message}`);
-      return;
-    }
-    log('Onboarding reply didn\'t arrive — checking the network to see if it went through…');
-    if (await pollUntil(() => hasUsdcTrustline(session.getAddress()))) {
-      log('Onboarded — your account and USDC trustline are on-chain.');
-      showPanel('online');
-      startEarningsRefresh();
-    } else {
-      log(`Onboarding failed: ${err.message}`);
-    }
-  } finally {
-    el.btnOnboard.disabled = false;
-  }
-});
 
 // --- Go online / offline ----------------------------------------------------
 
@@ -347,7 +267,7 @@ el.btnWithdraw.addEventListener('click', async () => {
     if (!res.ok) throw new Error((await res.json()).error || `withdraw failed: ${res.status}`);
     const { hash } = await res.json();
     log(beneficiary ? `Withdrew accrued earnings to ${beneficiary} (tx ${hash})` : `Withdrew accrued earnings (tx ${hash})`);
-    await refreshEarnings();
+    await Promise.all([refreshEarnings(), refreshAccount()]);
   } catch (err) {
     log(`Withdraw failed: ${err.message}`);
   } finally {
@@ -382,7 +302,7 @@ el.stakeForm.addEventListener('submit', async (evt) => {
     const { hash } = await res.json();
     log(`Staked (tx ${hash})`);
     el.stakeInput.value = '';
-    await refreshEarnings();
+    await Promise.all([refreshEarnings(), refreshAccount()]);
   } catch (err) {
     log(`Stake failed: ${err.message}`);
   } finally {

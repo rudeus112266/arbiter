@@ -581,3 +581,18 @@ button.danger {
 button[aria-busy='true'] {
   cursor: progress;
 }
+.wallet-balance {
+  margin-top: 0.75rem;
+}
+.wallet-balance strong {
+  font-size: 1.2rem;
+}
+.next-step {
+  margin-top: 1rem;
+  padding: 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+.next-step p {
+  margin: 0 0 0.75rem;
+}

@@ -28,41 +28,10 @@
 
       <!--#include wallet.html-->
 
-      <section id="panel-ask" class="panel">
-        <h2>Ask a question <span class="tag">free sandbox</span></h2>
-        <p class="muted small">No wallet or payment: sandbox workers answer and nothing settles on-chain.</p>
-        <form id="ask-form" class="ask-form">
-          <label for="ask-input" class="visually-hidden">Your question</label>
-          <textarea id="ask-input" rows="3" maxlength="2000" placeholder="e.g. What year did Stellar launch?" required></textarea>
-          <button id="ask-submit" type="submit">Ask</button>
-        </form>
-        <p id="ask-status" class="muted small" role="status" aria-live="polite"></p>
-        <p id="ask-answer" class="ask-answer hidden"></p>
-      </section>
-
-      <section id="panel-dashboard" class="panel hidden">
-        <div class="row">
-          <h2>Your questions</h2>
-          <button id="btn-refresh" class="secondary" type="button">Refresh</button>
-        </div>
-
-        <div class="dashboard-stats">
-          <div>
-            <div class="muted small">Total spent</div>
-            <strong id="stat-spend">0.00 USDC</strong>
-          </div>
-          <div>
-            <div class="muted small">Questions tracked</div>
-            <strong id="stat-count">0</strong>
-          </div>
-          <div>
-            <div class="muted small">Success rate</div>
-            <strong id="stat-success">—</strong>
-          </div>
-        </div>
-
-        <section id="panel-paid-ask" class="paid-ask" aria-labelledby="paid-heading">
-          <h2 id="paid-heading">Ask people, paid with test USDC</h2>
+      <section id="panel-paid" class="panel hidden" aria-labelledby="paid-heading">
+        <h2 id="paid-heading">Ask real people <span class="tag">paid with test USDC</span></h2>
+        <p id="paid-next-step" class="hidden"></p>
+        <div id="panel-paid-ask" class="hidden">
           <p class="muted small" id="paid-people"></p>
           <form id="paid-form" class="ask-form">
             <label for="paid-question">Your question</label>
@@ -88,7 +57,41 @@
             <p id="paid-answer"></p>
             <p id="paid-detail" class="muted small"></p>
           </div>
-        </section>
+        </div>
+      </section>
+
+      <section id="panel-ask" class="panel">
+        <h2>Try a sample question <span class="tag">free, simulated answers</span></h2>
+        <p class="muted small">See how it works without logging in or paying. The answers here come from a simulation, not from people, so do not rely on them.</p>
+        <form id="ask-form" class="ask-form">
+          <label for="ask-input" class="visually-hidden">Your question</label>
+          <textarea id="ask-input" rows="3" maxlength="2000" placeholder="e.g. What year did Stellar launch?" required></textarea>
+          <button id="ask-submit" class="secondary" type="submit">Try it</button>
+        </form>
+        <p id="ask-status" class="muted small" role="status" aria-live="polite"></p>
+        <p id="ask-answer" class="ask-answer hidden"></p>
+      </section>
+
+      <section id="panel-dashboard" class="panel hidden">
+        <div class="row">
+          <h2>Your questions</h2>
+          <button id="btn-refresh" class="secondary" type="button">Refresh</button>
+        </div>
+
+        <div class="dashboard-stats">
+          <div>
+            <div class="muted small">Spent on answers</div>
+            <strong id="stat-spend">0.00 USDC</strong>
+          </div>
+          <div>
+            <div class="muted small">Questions asked</div>
+            <strong id="stat-count">0</strong>
+          </div>
+          <div>
+            <div class="muted small">Answered</div>
+            <strong id="stat-success">—</strong>
+          </div>
+        </div>
 
         <ul id="question-list" class="question-list">
           <li class="muted small" id="question-list-empty">No questions yet.</li>

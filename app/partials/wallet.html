@@ -1,4 +1,8 @@
       <p class="notice"><strong>Testnet: test money only.</strong> Nothing here has real value.</p>
+      <div id="service-notice" class="notice problem hidden" role="alert">
+        <p id="service-text"></p>
+        <button id="btn-service-retry" class="secondary" type="button">Try again</button>
+      </div>
 
       <section id="panel-connect" class="panel">
         <h2>Log in</h2>
@@ -34,6 +38,21 @@
             <button id="btn-copy-address" class="link" type="button">Copy address</button>
           </div>
           <button id="btn-logout" class="secondary" type="button">Log out</button>
+        </div>
+        <div class="row wallet-balance">
+          <div>
+            <div class="muted small">Wallet balance</div>
+            <strong id="wallet-balance">…</strong>
+          </div>
+          <div class="actions">
+            <button id="btn-faucet" class="hidden" type="button">Get test USDC</button>
+            <button id="btn-check-account" class="secondary hidden" type="button">Check again</button>
+          </div>
+        </div>
+        <div id="panel-onboard" class="next-step hidden">
+          <h2>Set up your wallet</h2>
+          <p>One free step so your wallet can hold test USDC. We pay the network cost.</p>
+          <button id="btn-onboard" type="button">Set up my wallet</button>
         </div>
         <p id="wallet-status" class="status" role="status"></p>
 
