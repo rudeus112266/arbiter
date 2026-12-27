@@ -71,9 +71,12 @@ const REPORT_CONSENSUS_TOOL = {
   },
 };
 
+/** Whether the instant tier (and Claude reconciliation) can work at all. */
+export const isLlmConfigured = () => Boolean(config.anthropicApiKey);
+
 let anthropicClient = null;
 function getClient() {
-  if (!config.anthropicApiKey) return null;
+  if (!isLlmConfigured()) return null;
   if (!anthropicClient) {
     // The SDK's own defaults (2 retries, but a 10-MINUTE timeout) are tuned
     // for long-running batch/agentic use, not a call sitting in the

@@ -1,5 +1,5 @@
 const DEMO_ROUTES = [
-  ['GET', /^\/(health|stats)$/],
+  ['GET', /^\/(health|stats|config)$/],
   ['POST', /^\/oracle\/sandbox$/],
   ['GET', /^\/oracle\/\d+$/],
 ];

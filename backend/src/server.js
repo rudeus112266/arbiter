@@ -28,12 +28,13 @@ import {
   feeBumpWithdraw,
   feeBumpWithdrawTo,
 } from './sponsor.js';
-import { claimFaucet, isFaucetEnabled, FaucetError } from './faucet.js';
+import { claimFaucet, isFaucetEnabled, faucetAmount, FaucetError } from './faucet.js';
 import { getStashedQuestion, nextQuestionId } from './pendingQuestions.js';
 import { getOwedOnChain, getStakeOnChain } from './stellarClient.js';
 import { askMetered, getMeteredBalance, depositInstructions } from './metered.js';
 import { getLeaderboard } from './leaderboard.js';
-import { stroopsToUsdc, resolveTier, MAX_SURGE_MULTIPLIER } from './pricing.js';
+import { stroopsToUsdc, resolveTier, listTiersForClient, MAX_SURGE_MULTIPLIER } from './pricing.js';
+import { isLlmConfigured } from './reconcile.js';
 import { checkRateLimit } from './rateLimit.js';
 import { issueSandboxChallenge, startSandboxFulfillment } from './sandbox.js';
 import { requireAdmin } from './adminAuth.js';
@@ -118,6 +119,22 @@ app.get('/health', (req, res) => {
   res.json({ ok: true, onlineWorkers: onlineWorkerCount(), contractId: config.contractId });
 });
 
+// What this deployment is and can do, so clients don't hard-code it. Public:
+// everything here is either on-chain already or a yes/no about a feature.
+app.get('/config', (req, res) => {
+  res.json({
+    network: config.networkPassphrase,
+    contractId: config.contractId,
+    usdc: { code: config.usdc.code, issuer: config.usdc.issuer, sacId: config.usdc.sacId },
+    tiers: listTiersForClient(),
+    timeoutLedgers: config.timeoutLedgers,
+    faucet: { enabled: !config.demoOnly && isFaucetEnabled(), amount: faucetAmount() },
+    demoOnly: config.demoOnly,
+    instantAvailable: isLlmConfigured(),
+    pushEnabled: isPushConfigured(),
+  });
+});
+
 // Platform-wide, real-settlement-only counters — safe to surface publicly
 // (e.g. a landing page trust strip) since sandbox traffic never counts
 // toward these (see stats.js).
@@ -194,6 +211,16 @@ app.post('/oracle', rateLimited('oracle', byIp), async (req, res) => {
   // downstream (dispatch, reconcile, settle) is the identical pipeline,
   // funded from the platform's own pooled balance instead of the caller's.
   const apiKeyAccountId = await resolveApiKey(req);
+
+  // Without an LLM key the instant tier can only ever charge and refund, so
+  // say no before any money moves — on every payment path. The one request
+  // let through is the second step of the classic flow, where the caller
+  // has already paid and must still get their answer or refund.
+  const alreadyPaid = !apiKeyAccountId && !payerAddress && questionId && paymentTx;
+  if (!alreadyPaid && resolveTier(tier).instant && !isLlmConfigured()) {
+    return res.status(503).json({ error: 'the instant tier is not available on this server — choose another tier' });
+  }
+
   if (apiKeyAccountId) {
     if (!question || typeof question !== 'string') {
       return res.status(400).json({ error: 'body.question (string) is required' });
