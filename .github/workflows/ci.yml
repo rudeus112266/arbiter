@@ -100,3 +100,21 @@ jobs:
       - name: Dependency audit (fails only on high/critical)
         run: npm audit --omit=dev --audit-level=high
         working-directory: demo-agent
+
+  e2e:
+    name: Browser tests (landing, login, dashboard)
+    runs-on: ubuntu-latest # ships with Google Chrome, which the tests use
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: backend
+      - run: npm install --no-audit --no-fund
+        working-directory: app
+      - run: npm ci
+        working-directory: e2e
+      - run: npm test
+        working-directory: e2e
