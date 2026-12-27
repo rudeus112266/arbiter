@@ -90,6 +90,9 @@ rpcServer.sendTransaction = async (tx) => {
   }
   return { status: 'PENDING', hash: hashOf(tx) };
 };
+rpcServer.getContractWasmByContractId = async () => {
+  throw Object.assign(new Error('no wasm on the fake chain'), { status: 400 });
+};
 rpcServer.pollTransaction = async (hash) => ({ status: results.get(hash) ?? 'NOT_FOUND' });
 rpcServer.simulateTransaction = async (tx) => {
   const { method, args } = decodeInvocation(tx);

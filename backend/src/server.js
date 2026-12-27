@@ -29,6 +29,7 @@ import {
   feeBumpWithdraw,
   feeBumpWithdrawTo,
 } from './sponsor.js';
+import { checkContractInterface } from './contractCheck.js';
 import { startRecovery, fulfillAfterPayment } from './recovery.js';
 import { claimFaucet, isFaucetEnabled, faucetAmount, FaucetError } from './faucet.js';
 import { getStashedQuestion, nextQuestionId } from './pendingQuestions.js';
@@ -838,5 +839,8 @@ app.listen(config.port, () => {
     { port: config.port, contractId: config.contractId || null, network: config.networkPassphrase, allowedOrigins: config.allowedOrigins },
     `Arbiter backend listening on :${config.port}`,
   );
-  if (paymentsConfigured) startRecovery();
+  if (paymentsConfigured) {
+    startRecovery();
+    checkContractInterface(); // reports to the log; never holds up startup
+  }
 });
