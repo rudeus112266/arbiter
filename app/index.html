@@ -19,95 +19,105 @@
       <header>
         <h1>Arbiter <span class="tag">worker console</span></h1>
         <p class="sub">
-          Answer paid questions, get settled on-chain automatically.
-          <a href="/dashboard.html">Buyer dashboard →</a>
+          Answer questions and earn test USDC when your answer agrees with the group.
+          <a href="/dashboard.html">Ask a question →</a>
           <a href="/leaderboard.html">Leaderboard →</a>
-          <a href="/admin.html">Admin →</a>
         </p>
       </header>
 
       <!--#include wallet.html-->
 
-      <section id="panel-online" class="panel hidden">
-        <div class="row">
-          <div class="muted" id="worker-status">offline</div>
-          <button id="btn-toggle">Go online</button>
+      <section id="panel-question" class="panel hidden" aria-labelledby="question-heading">
+        <div id="question-live">
+          <div class="row">
+            <h2 id="question-heading">New question</h2>
+            <span id="question-more" class="muted small"></span>
+          </div>
+          <div class="timer-track" aria-hidden="true"><div class="timer-bar" id="timer-bar"></div></div>
+          <p id="timer-text" class="muted small"></p>
+          <p id="question-text" aria-live="assertive"></p>
         </div>
+        <form id="answer-form">
+          <label for="answer-input">Your answer (keep it short)</label>
+          <input id="answer-input" type="text" autocomplete="off" required />
+          <button id="btn-answer" type="submit">Send answer</button>
+        </form>
+        <p id="answer-status" class="status" role="status"></p>
+      </section>
+
+      <section id="panel-online" class="panel hidden">
+        <h2>Answer questions</h2>
+        <div class="row">
+          <div id="worker-status" class="worker-status" role="status" data-state="stopped">Offline</div>
+          <button id="btn-toggle" type="button">Go online</button>
+        </div>
+        <p id="online-status" class="status" role="status"></p>
 
         <fieldset id="category-picker">
-          <legend>Topics you'll answer (optional — leave all unchecked to answer everything)</legend>
-          <label><input type="checkbox" value="math" /> Math</label>
-          <label><input type="checkbox" value="coding" /> Coding</label>
-          <label><input type="checkbox" value="history" /> History</label>
-          <label><input type="checkbox" value="general" /> General knowledge</label>
+          <legend>Topics (choose none to get everything)</legend>
+          <label class="check"><input type="checkbox" value="math" /> Math</label>
+          <label class="check"><input type="checkbox" value="coding" /> Coding</label>
+          <label class="check"><input type="checkbox" value="history" /> History</label>
+          <label class="check"><input type="checkbox" value="general" /> General knowledge</label>
         </fieldset>
 
-        <div class="push-row">
+        <div class="row push-row" id="push-row">
           <div>
-            <div class="muted small">Push notifications</div>
-            <p id="push-status" class="muted small">Off — you'll only get questions while this tab is open.</p>
+            <strong>Notifications</strong>
+            <p id="push-status" class="muted small" role="status"></p>
           </div>
-          <button id="btn-enable-push" class="secondary" type="button">Enable</button>
+          <button id="btn-enable-push" class="secondary" type="button">Turn on</button>
         </div>
-        <p class="muted small">
-          Push only helps for longer-timeout questions (~20s+) — a notification round-trip is too
-          slow for the fastest tier. It supplements the tab, it doesn't replace it.
-        </p>
       </section>
 
       <section id="panel-earnings" class="panel hidden">
-        <h2>Earnings &amp; stake</h2>
-
+        <h2>Your earnings</h2>
         <div class="row">
           <div>
-            <div class="muted small">Accrued (withdrawable)</div>
-            <strong id="owed-amount">0.00 USDC</strong>
+            <div class="muted small">Ready to withdraw</div>
+            <strong id="owed-amount">…</strong>
           </div>
-          <div>
-            <button id="btn-withdraw">Withdraw</button>
+          <div class="actions">
+            <button id="btn-withdraw" type="button">Withdraw</button>
             <button id="btn-withdraw-bank" class="secondary hidden" type="button">Withdraw to bank</button>
           </div>
         </div>
-        <div class="row" id="withdraw-beneficiary-row">
-          <input id="withdraw-beneficiary-input" type="text" placeholder="Payout address (optional — defaults to your own)" />
-        </div>
-        <p class="muted small" id="bank-withdraw-status"></p>
+        <p id="earnings-status" class="status" role="status"></p>
+        <p id="bank-withdraw-status" class="status" role="status"></p>
+        <details>
+          <summary>Send it to a different address</summary>
+          <label for="withdraw-beneficiary-input">Payout address (leave empty to use your own wallet)</label>
+          <input id="withdraw-beneficiary-input" class="mono" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        </details>
 
-        <div class="row" style="margin-top: 0.75rem">
-          <div>
-            <div class="muted small">Staked bond</div>
-            <strong id="stake-amount">0.00 USDC</strong>
-          </div>
-          <form id="stake-form" class="inline-form">
-            <input id="stake-input" type="number" min="0.01" step="0.01" placeholder="Amount" />
-            <button id="btn-stake" type="submit">Stake</button>
-          </form>
-        </div>
-        <p class="muted small">
-          Staking is optional — it's a credibility bond. Answers that lose a quorum vote forfeit a
-          small slice of stake to the platform; workers who never stake are never slashed.
-        </p>
-
-        <div class="track-record" id="track-record">
+        <div class="track-record">
           <div class="muted small">Your track record</div>
-          <p id="track-record-summary">No answers yet — this fills in once you start answering.</p>
+          <p id="track-record-summary">No answers yet.</p>
         </div>
+
+        <details>
+          <summary>Stake (optional)</summary>
+          <p class="muted">
+            A stake is a deposit that shows you stand behind your answers. You lose a small part of it
+            when your answer disagrees with the group. You never need one to answer questions. <strong>This app cannot take a stake back out yet.</strong>
+          </p>
+          <div class="muted small">Your stake</div>
+          <strong id="stake-amount">…</strong>
+          <form id="stake-form" class="stack">
+            <label for="stake-input">Amount to add, in test USDC</label>
+            <div class="actions">
+              <input id="stake-input" type="text" inputmode="decimal" autocomplete="off" required />
+              <button id="btn-stake" type="submit">Stake</button>
+            </div>
+          </form>
+          <p id="stake-status" class="status" role="status"></p>
+        </details>
       </section>
 
-      <section id="panel-question" class="panel hidden">
-        <h2>Incoming question</h2>
-        <div class="timer-track"><div class="timer-bar" id="timer-bar"></div></div>
-        <p id="question-text"></p>
-        <form id="answer-form">
-          <input id="answer-input" type="text" placeholder="Type your answer…" autocomplete="off" />
-          <button id="btn-answer" type="submit">Submit answer</button>
-        </form>
-      </section>
-
-      <section class="panel">
-        <h2>Activity log</h2>
+      <details class="log-box">
+        <summary>Details</summary>
         <ul id="log"></ul>
-      </section>
+      </details>
     </main>
 
     <script type="module" src="/src/main.js"></script>

@@ -1,283 +1,303 @@
+import './pwa.js';
 import { NETWORK_PASSPHRASE } from './session.js';
 import { initWalletUi } from './walletUi.js';
-import { createLog } from './ui.js';
-import { StrKey } from '@stellar/stellar-sdk';
-import { buildStakeXdr, buildWithdrawXdr, buildWithdrawToXdr } from './contractCalls.js';
+import { $, show, setStatus, withBusy, createLog, sentence } from './ui.js';
+import { messageOf, errorFromResponse, isNetworkError } from './errors.js';
+import { createDispatchStream } from './dispatchStream.js';
+import { createQuestionQueue } from './questionQueue.js';
+import { formatUsdc } from './account.js';
+import { serverConfig } from './serverConfig.js';
 import { stroopsFromUsdcInput } from './units.js';
 import { initBankWithdraw } from './anchor.js';
-
 import { BACKEND_URL } from './backendUrl.js';
+
 const USDC_ASSET_CODE = import.meta.env.VITE_USDC_ASSET_CODE || 'USDC';
+const EARNINGS_REFRESH_MS = 20_000;
 
 const el = {
-  online: document.getElementById('panel-online'),
-  question: document.getElementById('panel-question'),
-  earnings: document.getElementById('panel-earnings'),
-  btnToggle: document.getElementById('btn-toggle'),
-  workerStatus: document.getElementById('worker-status'),
-  categoryPicker: document.getElementById('category-picker'),
-  questionText: document.getElementById('question-text'),
-  timerBar: document.getElementById('timer-bar'),
-  answerForm: document.getElementById('answer-form'),
-  answerInput: document.getElementById('answer-input'),
-  btnAnswer: document.getElementById('btn-answer'),
-  owedAmount: document.getElementById('owed-amount'),
-  stakeAmount: document.getElementById('stake-amount'),
-  trackRecordSummary: document.getElementById('track-record-summary'),
-  btnEnablePush: document.getElementById('btn-enable-push'),
-  pushStatus: document.getElementById('push-status'),
-  btnWithdraw: document.getElementById('btn-withdraw'),
-  btnWithdrawBank: document.getElementById('btn-withdraw-bank'),
-  bankWithdrawStatus: document.getElementById('bank-withdraw-status'),
-  withdrawBeneficiaryInput: document.getElementById('withdraw-beneficiary-input'),
-  stakeForm: document.getElementById('stake-form'),
-  stakeInput: document.getElementById('stake-input'),
-  btnStake: document.getElementById('btn-stake'),
-  log: document.getElementById('log'),
+  online: $('panel-online'), toggle: $('btn-toggle'), workerStatus: $('worker-status'), onlineStatus: $('online-status'), categories: $('category-picker'),
+  question: $('panel-question'), questionText: $('question-text'), questionMore: $('question-more'), timerBar: $('timer-bar'), timerText: $('timer-text'),
+  answerForm: $('answer-form'), answerInput: $('answer-input'), answerBtn: $('btn-answer'), answerStatus: $('answer-status'),
+  earnings: $('panel-earnings'), owed: $('owed-amount'), stake: $('stake-amount'), trackRecord: $('track-record-summary'), earningsStatus: $('earnings-status'),
+  withdraw: $('btn-withdraw'), withdrawBank: $('btn-withdraw-bank'), bankStatus: $('bank-withdraw-status'), beneficiary: $('withdraw-beneficiary-input'),
+  stakeForm: $('stake-form'), stakeInput: $('stake-input'), stakeBtn: $('btn-stake'), stakeStatus: $('stake-status'),
+  pushRow: $('push-row'), push: $('btn-enable-push'), pushStatus: $('push-status'),
 };
 
-const state = {
-  online: false,
-  eventSource: null,
-  currentQuestion: null,
-  countdownHandle: null,
-  earningsTimer: null,
-};
+const log = createLog($('log'));
+const api = (path) => `${BACKEND_URL}${path}`;
+const postJson = (path, body) => fetch(api(path), {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
 
-const log = createLog(el.log);
 const { session, start, refreshAccount } = initWalletUi({
   backendUrl: BACKEND_URL,
   log,
-  onLogin: () => {},
+  onLogin: showPushState,
   onAccount: ({ ready }) => {
-    showPanels(ready);
-    if (ready && !state.earningsTimer) startEarningsRefresh();
+    show(el.online, ready);
+    show(el.earnings, ready);
+    if (ready) startEarningsRefresh();
   },
   onLogout: () => {
-    goOffline();
-    clearInterval(state.earningsTimer);
-    state.earningsTimer = null;
-    showPanels(false);
+    stream.stop();
+    clearQuestions();
+    stopEarningsRefresh();
+    unsubscribeFromPush();
+    for (const node of [el.onlineStatus, el.answerStatus, el.earningsStatus, el.stakeStatus]) setStatus(node, '');
+    show(el.online, false);
+    show(el.earnings, false);
   },
 });
-
-function showPanels(visible) {
-  el.online.classList.toggle('hidden', !visible);
-  el.earnings.classList.toggle('hidden', !visible);
-}
-
-function selectedCategories() {
-  return [...el.categoryPicker.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value);
-}
-
-function startEarningsRefresh() {
-  clearInterval(state.earningsTimer);
-  state.earningsTimer = setInterval(refreshEarnings, 20_000);
-  refreshEarnings();
-}
 
 // --- Go online / offline ----------------------------------------------------
 
-el.btnToggle.addEventListener('click', async () => {
-  if (state.online) {
-    goOffline();
-    return;
-  }
-  el.btnToggle.disabled = true;
-  try {
-    await goOnline();
-  } catch (err) {
-    log(`Could not go online: ${err.message}`);
-  } finally {
-    el.btnToggle.disabled = false;
+const selectedCategories = () => [...el.categories.querySelectorAll('input:checked')].map((c) => c.value);
+
+const stream = createDispatchStream({
+  openStream: (signal, { first }) => session.withSession((token) => {
+    const qs = new URLSearchParams({ worker: session.getAddress(), token });
+    const categories = selectedCategories();
+    if (categories.length) qs.set('categories', categories.join(','));
+    return fetch(api(`/app/events?${qs}`), { signal, headers: { Accept: 'text/event-stream' }, cache: 'no-store' });
+  }, { silent: !first }), // only the user's own click may open a wallet pop-up
+  onEvent: (event, data) => { if (event === 'question') onQuestion(data); },
+  onState: showStreamState,
+});
+
+const STREAM_TEXT = {
+  connecting: 'Connecting…',
+  online: 'Online. Keep this page open; questions appear here.',
+  reconnecting: 'Connection lost. Reconnecting…',
+  stopped: 'Offline',
+};
+
+function showStreamState(state, reason, detail) {
+  const active = state !== 'stopped';
+  el.workerStatus.textContent = STREAM_TEXT[state];
+  el.workerStatus.dataset.state = state;
+  el.toggle.textContent = active ? 'Go offline' : 'Go online';
+  el.toggle.classList.toggle('secondary', active);
+  el.categories.disabled = active; // topics are sent when connecting
+  if (state === 'online') setStatus(el.onlineStatus, '');
+  if (reason === 'login') setStatus(el.onlineStatus, 'Your login has expired. Press Go online to log in again.', 'error');
+  if (reason === 'refused') setStatus(el.onlineStatus, sentence(`could not go online: ${detail ? messageOf(detail) : 'the server refused the connection'}`), 'error');
+  log(reason === 'refused' ? el.onlineStatus.textContent : STREAM_TEXT[state]);
+}
+
+el.toggle.addEventListener('click', () => {
+  if (el.workerStatus.dataset.state && el.workerStatus.dataset.state !== 'stopped') {
+    stream.stop();
+    clearQuestions();
+  } else {
+    setStatus(el.onlineStatus, '');
+    stream.start();
   }
 });
 
-async function goOnline() {
-  const token = await session.ensureSession();
-  const categories = selectedCategories();
-  const qs = new URLSearchParams({ worker: session.getAddress(), token });
-  if (categories.length) qs.set('categories', categories.join(','));
-
-  const es = new EventSource(`${BACKEND_URL}/app/events?${qs.toString()}`);
-  state.eventSource = es;
-
-  es.addEventListener('connected', () => {
-    state.online = true;
-    el.workerStatus.textContent = categories.length ? `online — ${categories.join(', ')}` : 'online — all topics';
-    el.btnToggle.textContent = 'Go offline';
-    log(`Connected to dispatch channel${categories.length ? ` for [${categories.join(', ')}]` : ''}`);
-  });
-
-  es.addEventListener('question', (evt) => {
-    const data = JSON.parse(evt.data);
-    onQuestionReceived(data);
-  });
-
-  es.onerror = () => {
-    log('Dispatch channel error/disconnected');
-    goOffline();
-  };
-}
-
-function goOffline() {
-  if (state.eventSource) {
-    state.eventSource.close();
-    state.eventSource = null;
-  }
-  state.online = false;
-  el.workerStatus.textContent = 'offline';
-  el.btnToggle.textContent = 'Go online';
-  el.question.classList.add('hidden');
-  stopCountdown();
-  log('Disconnected from dispatch channel');
-}
+window.addEventListener('online', stream.nudge);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) stream.nudge(); });
 
 // --- Question / answer flow --------------------------------------------------
 
-function onQuestionReceived({ questionId, question, expiresInMs }) {
-  state.currentQuestion = { questionId, deadlineAt: Date.now() + expiresInMs };
-  el.questionText.textContent = question;
-  el.answerInput.value = '';
-  el.answerInput.disabled = false;
-  el.btnAnswer.disabled = false;
-  el.question.classList.remove('hidden');
-  log(`New question dispatched: "${question}"`);
-  startCountdown(expiresInMs);
+const queue = createQuestionQueue();
+const PAGE_TITLE = document.title;
+let shownId = null;
+let sending = false;
+let ticker = null;
+
+function onQuestion(data) {
+  if (!data?.questionId || typeof data.question !== 'string' || !(data.expiresInMs > 0)) return;
+  if (!queue.add(data)) return;
+  log(`New question: “${data.question}”`);
+  renderQuestion();
 }
 
-function startCountdown(totalMs) {
-  stopCountdown();
-  const start = Date.now();
-  state.countdownHandle = setInterval(() => {
-    const elapsed = Date.now() - start;
-    const remaining = Math.max(0, 1 - elapsed / totalMs);
-    el.timerBar.style.width = `${remaining * 100}%`;
-    if (remaining <= 0) {
-      stopCountdown();
-      el.answerInput.disabled = true;
-      el.btnAnswer.disabled = true;
-      log('Question window expired');
-    }
-  }, 100);
-}
-
-function stopCountdown() {
-  if (state.countdownHandle) {
-    clearInterval(state.countdownHandle);
-    state.countdownHandle = null;
+/** Shows the current question. Touches the answer box only when the question
+ * changed, so whatever the worker is typing is never disturbed. */
+function renderQuestion() {
+  const q = queue.current();
+  if (q && q.questionId !== shownId) {
+    shownId = q.questionId;
+    el.questionText.textContent = q.question;
+    el.answerInput.value = '';
+    if (!ticker) ticker = setInterval(tick, 200);
   }
+  if (!q) {
+    shownId = null;
+    clearInterval(ticker);
+    ticker = null;
+  }
+  show(el.answerForm, Boolean(q));
+  show($('question-live'), Boolean(q));
+  show(el.question, Boolean(q) || Boolean(el.answerStatus.textContent));
+  const more = queue.waitingCount();
+  el.questionMore.textContent = more ? `${more} more waiting` : '';
+  document.title = q ? `(${more + 1}) New question · Arbiter` : PAGE_TITLE;
+  el.answerInput.disabled = sending;
+  el.answerBtn.disabled = sending;
+  tick();
+}
+
+function tick() {
+  const q = queue.current();
+  if (!q) return;
+  const left = queue.remaining();
+  el.timerBar.style.width = `${left * 100}%`;
+  el.timerText.textContent = `${Math.ceil((left * q.totalMs) / 1000)} seconds left`;
+  // While an answer is on its way, its own reply decides what happens next.
+  if (left > 0 || sending) return;
+  setStatus(el.answerStatus, 'Time ran out on that question.');
+  log('A question timed out before you answered.');
+  queue.finish(q.questionId);
+  renderQuestion();
+}
+
+function clearQuestions() {
+  queue.clear();
+  setStatus(el.answerStatus, '');
+  renderQuestion();
 }
 
 el.answerForm.addEventListener('submit', async (evt) => {
   evt.preventDefault();
-  const q = state.currentQuestion;
+  const q = queue.current();
   const answer = el.answerInput.value.trim();
-  if (!q || !answer) return;
+  if (!q || !answer || sending) return;
 
-  el.btnAnswer.disabled = true;
-  el.answerInput.disabled = true;
+  sending = true;
+  setStatus(el.answerStatus, 'Sending your answer…');
+  renderQuestion();
+  const workerId = session.getAddress();
   try {
-    const res = await session.withSession((token) =>
-      fetch(`${BACKEND_URL}/app/answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId: q.questionId, workerId: session.getAddress(), answer, token }),
-      }),
-    );
-    if (res.status === 401) {
-      log('Your login was rejected. Log out and log in again.');
-    } else if (res.status === 409) {
-      log('Answer rejected — question already closed, expired, or already answered');
-    } else if (!res.ok) {
-      throw new Error(`unexpected status ${res.status}`);
-    } else {
-      log(`Answer submitted: "${answer}"`);
-    }
+    const res = await session.withSession((token) => postJson('/app/answer', { questionId: q.questionId, workerId, answer, token }));
+    if (session.getAddress() !== workerId) return; // logged out meanwhile
+    if (res.status === 409) setStatus(el.answerStatus, 'Too late: that question is already closed.');
+    else if (!res.ok) throw await errorFromResponse(res, 'the server did not accept your answer');
+    else setStatus(el.answerStatus, 'Answer sent. If it matches the others, your earnings go up shortly.', 'ok');
+    queue.finish(q.questionId);
   } catch (err) {
-    log(`Answer submission failed: ${err.message}`);
-    el.btnAnswer.disabled = false;
-    el.answerInput.disabled = false;
+    setStatus(el.answerStatus, sentence(`not sent: ${messageOf(err)}`), 'error');
+  } finally {
+    sending = false;
+    log(el.answerStatus.textContent);
+    renderQuestion();
+    if (queue.current()) el.answerInput.focus();
   }
 });
 
 // --- Earnings & staking -------------------------------------------------
 // Matching answers are CREDITED on-chain (accrued-balance settlement), not
-// paid out per-question — withdraw() collects everything in one shot at
-// the worker's own discretion. Staking is an optional credibility bond
-// (losing answers forfeit a slice of it); never required to participate.
+// paid out per-question: withdraw() collects everything in one go when the
+// worker chooses. Staking is an optional credibility bond (losing answers
+// forfeit a slice of it); never required to take part.
+
+let earningsTimer = null;
+
+function startEarningsRefresh() {
+  if (!earningsTimer) earningsTimer = setInterval(() => { if (!document.hidden) refreshEarnings(); }, EARNINGS_REFRESH_MS);
+  refreshEarnings();
+}
+
+function stopEarningsRefresh() {
+  clearInterval(earningsTimer);
+  earningsTimer = null;
+}
 
 async function refreshEarnings() {
-  if (!session.getAddress()) return;
-  try {
-    const [owedRes, stakeRes, repRes] = await Promise.all([
-      fetch(`${BACKEND_URL}/workers/${session.getAddress()}/owed`),
-      fetch(`${BACKEND_URL}/workers/${session.getAddress()}/stake`),
-      fetch(`${BACKEND_URL}/workers/${session.getAddress()}/reputation`),
-    ]);
-    if (owedRes.ok) el.owedAmount.textContent = `${(await owedRes.json()).owed} USDC`;
-    if (stakeRes.ok) el.stakeAmount.textContent = `${(await stakeRes.json()).stake} USDC`;
-    if (repRes.ok) renderTrackRecord(await repRes.json());
-  } catch (err) {
-    log(`Could not refresh earnings/stake: ${err.message}`);
-  }
+  const address = session.getAddress();
+  if (!address) return;
+  const read = async (what) => {
+    const res = await fetch(api(`/workers/${address}/${what}`));
+    if (!res.ok) throw await errorFromResponse(res, `could not read ${what}`);
+    return res.json();
+  };
+  const [owed, stake, reputation] = await Promise.allSettled([read('owed'), read('stake'), read('reputation')]);
+  if (session.getAddress() !== address) return;
+  if (owed.value) el.owed.textContent = `${formatUsdc(owed.value.owed)} test USDC`;
+  if (stake.value) el.stake.textContent = `${formatUsdc(stake.value.stake)} test USDC`;
+  if (reputation.value) renderTrackRecord(reputation.value);
+  // Old numbers stay on screen, so say that they are old.
+  const failed = [owed, stake, reputation].some((r) => r.status === 'rejected');
+  const stale = 'Could not update your earnings. Showing the last known amounts.';
+  if (failed) setStatus(el.earningsStatus, stale, 'error');
+  else if (el.earningsStatus.textContent === stale) setStatus(el.earningsStatus, '');
 }
 
 function renderTrackRecord({ matched, total, matchRatio }) {
-  if (total === 0) {
-    el.trackRecordSummary.textContent = 'No answers yet — this fills in once you start answering.';
-    return;
-  }
-  const pct = Math.round(matchRatio * 100);
-  el.trackRecordSummary.textContent = `${matched}/${total} answers matched consensus (${pct}%)`;
+  el.trackRecord.textContent = total
+    ? `${matched} of ${total} answers agreed with the group (${Math.round(matchRatio * 100)}%)`
+    : 'No answers yet.';
 }
 
-el.btnWithdraw.addEventListener('click', async () => {
-  el.btnWithdraw.disabled = true;
+/** A relay call that got no clear reply may still have gone through. */
+async function relay(path, body, what) {
+  let res;
   try {
-    // Optional — leave blank to withdraw to your own address (the common
-    // case). Fill it in to route the payout elsewhere (an exchange deposit
-    // address, a cold wallet) without ever holding the funds at the signing
-    // key first.
-    const beneficiary = el.withdrawBeneficiaryInput.value.trim();
-    if (beneficiary && !StrKey.isValidEd25519PublicKey(beneficiary)) {
-      throw new Error('payout address is not a valid Stellar public key');
-    }
-
-    const owedRes = await fetch(`${BACKEND_URL}/workers/${session.getAddress()}/owed`);
-    if (!owedRes.ok) throw new Error(`could not look up accrued balance: ${owedRes.status}`);
-    const { owedStroops } = await owedRes.json();
-    if (BigInt(owedStroops) <= 0n) throw new Error('nothing accrued to withdraw yet');
-
-    log('Building withdraw transaction…');
-    const xdr = beneficiary
-      ? await buildWithdrawToXdr(session.getAddress(), beneficiary, owedStroops)
-      : await buildWithdrawXdr(session.getAddress(), owedStroops);
-    const { signedTxXdr } = await session.signTransaction(xdr);
-    const res = await fetch(`${BACKEND_URL}/sponsor/withdraw`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        xdr: signedTxXdr,
-        workerAddress: session.getAddress(),
-        amountStroops: owedStroops,
-        ...(beneficiary ? { beneficiaryAddress: beneficiary } : {}),
-      }),
-    });
-    if (!res.ok) throw new Error((await res.json()).error || `withdraw failed: ${res.status}`);
-    const { hash } = await res.json();
-    log(beneficiary ? `Withdrew accrued earnings to ${beneficiary} (tx ${hash})` : `Withdrew accrued earnings (tx ${hash})`);
-    await Promise.all([refreshEarnings(), refreshAccount()]);
+    res = await postJson(path, body);
   } catch (err) {
-    log(`Withdraw failed: ${err.message}`);
-  } finally {
-    el.btnWithdraw.disabled = false;
+    if (!isNetworkError(err)) throw err;
+    throw new Error(`no reply from the server. Check your balance in a minute before you ${what} again.`);
   }
+  if (res.ok) return res.json();
+  const err = await errorFromResponse(res, `could not ${what}`);
+  if (res.status >= 500) err.message += `. Check your balance in a minute before you ${what} again.`;
+  throw err;
+}
+
+el.withdraw.addEventListener('click', () => withBusy(el.withdraw, 'Withdrawing…', el.earningsStatus, async () => {
+  setStatus(el.earningsStatus, '');
+  const address = session.getAddress();
+  // Blank pays your own wallet. Filled in, the payout goes straight to that
+  // address without passing through this one.
+  const beneficiary = el.beneficiary.value.trim();
+  if (beneficiary && !(await import('./localWallet.js')).isAddress(beneficiary)) {
+    throw new Error('that payout address is not a valid Stellar address. It starts with G and has 56 characters.');
+  }
+
+  const owedRes = await fetch(api(`/workers/${address}/owed`));
+  if (!owedRes.ok) throw await errorFromResponse(owedRes, 'could not look up your earnings');
+  const { owedStroops, owed } = await owedRes.json();
+  if (BigInt(owedStroops) <= 0n) throw new Error('there is nothing to withdraw yet.');
+
+  setStatus(el.earningsStatus, 'Preparing the withdrawal…');
+  const { buildWithdrawXdr, buildWithdrawToXdr } = await import('./contractCalls.js');
+  const xdr = beneficiary ? await buildWithdrawToXdr(address, beneficiary, owedStroops) : await buildWithdrawXdr(address, owedStroops);
+  const { signedTxXdr } = await session.signTransaction(xdr);
+  const { hash } = await relay('/sponsor/withdraw', {
+    xdr: signedTxXdr,
+    workerAddress: address,
+    amountStroops: owedStroops,
+    ...(beneficiary ? { beneficiaryAddress: beneficiary } : {}),
+  }, 'withdraw');
+  setStatus(el.earningsStatus, `${formatUsdc(owed)} test USDC sent to ${beneficiary || 'your wallet'}.`, 'ok');
+  log(`${el.earningsStatus.textContent} Transaction ${hash}`);
+  await Promise.all([refreshEarnings(), refreshAccount()]);
+}));
+
+el.stakeForm.addEventListener('submit', (evt) => {
+  evt.preventDefault();
+  withBusy(el.stakeBtn, 'Staking…', el.stakeStatus, async () => {
+    setStatus(el.stakeStatus, '');
+    const address = session.getAddress();
+    const amountStroops = stroopsFromUsdcInput(el.stakeInput.value);
+    if (amountStroops <= 0n) throw new Error('enter an amount above zero.');
+    setStatus(el.stakeStatus, 'Preparing your stake…');
+    const { buildStakeXdr } = await import('./contractCalls.js');
+    const { signedTxXdr } = await session.signTransaction(await buildStakeXdr(address, amountStroops));
+    const { hash } = await relay('/sponsor/stake', { xdr: signedTxXdr, workerAddress: address, amountStroops: amountStroops.toString() }, 'stake');
+    setStatus(el.stakeStatus, `${formatUsdc(el.stakeInput.value.trim())} test USDC staked.`, 'ok');
+    log(`${el.stakeStatus.textContent} Transaction ${hash}`);
+    el.stakeInput.value = '';
+    await Promise.all([refreshEarnings(), refreshAccount()]);
+  });
 });
 
 initBankWithdraw({
-  button: el.btnWithdrawBank,
-  status: el.bankWithdrawStatus,
+  button: el.withdrawBank,
+  status: el.bankStatus,
   getAddress: session.getAddress,
   getWallet: () => session,
   getArbiterSessionToken: session.ensureSession,
@@ -285,40 +305,39 @@ initBankWithdraw({
   assetCode: USDC_ASSET_CODE,
 });
 
-el.stakeForm.addEventListener('submit', async (evt) => {
-  evt.preventDefault();
-  el.btnStake.disabled = true;
-  try {
-    const amountStroops = stroopsFromUsdcInput(el.stakeInput.value);
-    log(`Building stake transaction for ${el.stakeInput.value} USDC…`);
-    const xdr = await buildStakeXdr(session.getAddress(), amountStroops);
-    const { signedTxXdr } = await session.signTransaction(xdr);
-    const res = await fetch(`${BACKEND_URL}/sponsor/stake`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ xdr: signedTxXdr, workerAddress: session.getAddress(), amountStroops: amountStroops.toString() }),
-    });
-    if (!res.ok) throw new Error((await res.json()).error || `stake failed: ${res.status}`);
-    const { hash } = await res.json();
-    log(`Staked (tx ${hash})`);
-    el.stakeInput.value = '';
-    await Promise.all([refreshEarnings(), refreshAccount()]);
-  } catch (err) {
-    log(`Stake failed: ${err.message}`);
-  } finally {
-    el.btnStake.disabled = false;
-  }
-});
-
 // --- Push notifications ---------------------------------------------------
-// Supplements the SSE tab connection for workers who want to be notified of
-// longer-timeout questions without babysitting the page. Never required —
-// the console works identically without it, just tab-open-only.
+// Supplements the live feed for workers who want to hear about
+// longer-timeout questions without watching the page. Never required.
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch((err) => {
-    log(`Service worker registration failed (push notifications unavailable): ${err.message}`);
-  });
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+async function currentSubscription() {
+  if (!pushSupported) return null;
+  const registration = await navigator.serviceWorker.getRegistration();
+  return registration ? registration.pushManager.getSubscription() : null;
+}
+
+function renderPush(on) {
+  el.pushStatus.textContent = on
+    ? 'On. You may be notified about longer questions while this page is closed.'
+    : 'Off. Questions only reach you while this page is open.';
+  show(el.push, !on);
+}
+
+async function showPushState() {
+  const { pushEnabled } = await serverConfig.loadConfig();
+  show(el.pushRow, pushSupported && pushEnabled !== false);
+  renderPush(Boolean(await currentSubscription().catch(() => null)));
+}
+
+/** Logging out ends notifications too; the server drops the dead
+ * subscription the next time it tries to use it. */
+async function unsubscribeFromPush() {
+  try {
+    await (await currentSubscription())?.unsubscribe();
+  } catch {
+    // nothing the user can do about it
+  }
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -328,50 +347,33 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
-if (el.btnEnablePush) {
-  el.btnEnablePush.addEventListener('click', async () => {
-    if (!session.getAddress()) return;
-    el.btnEnablePush.disabled = true;
-    try {
-      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-        throw new Error('push notifications are not supported in this browser');
-      }
+el.push.addEventListener('click', () => withBusy(el.push, 'Turning on…', el.pushStatus, async () => {
+  const keyRes = await fetch(api('/push/vapid-public-key'));
+  if (!keyRes.ok) throw new Error('this server does not send notifications.');
+  const { publicKey } = await keyRes.json();
 
-      const keyRes = await fetch(`${BACKEND_URL}/push/vapid-public-key`);
-      if (!keyRes.ok) throw new Error('this server has not configured push notifications');
-      const { publicKey } = await keyRes.json();
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') throw new Error('notifications are blocked for this site in your browser settings.');
 
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') throw new Error('notification permission was not granted');
-
-      // Backend now requires proof of address control here too, same as
-      // answering a question — a subscription silently redirects this
-      // worker's notifications, so it can't be left open to anyone who
-      // just knows the address.
-      const token = await session.ensureSession();
-
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
-      });
-
-      const res = await fetch(`${BACKEND_URL}/workers/${session.getAddress()}/push-subscribe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: subscription.toJSON(), categories: selectedCategories(), token }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || `subscribe failed: ${res.status}`);
-
-      el.pushStatus.textContent = 'On — you may get notified for longer-timeout questions.';
-      log('Push notifications enabled.');
-    } catch (err) {
-      log(`Could not enable push notifications: ${err.message}`);
-      el.pushStatus.textContent = `Off — ${err.message}`;
-    } finally {
-      el.btnEnablePush.disabled = false;
-    }
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(publicKey),
   });
-}
+
+  // The server asks for proof of address control here as well: a
+  // subscription redirects this worker's notifications.
+  try {
+    const address = session.getAddress();
+    const res = await session.withSession((token) => postJson(`/workers/${address}/push-subscribe`, {
+      subscription: subscription.toJSON(), categories: selectedCategories(), token,
+    }));
+    if (!res.ok) throw await errorFromResponse(res, 'could not turn on notifications');
+  } catch (err) {
+    await subscription.unsubscribe().catch(() => {}); // or it would show as "On" after a reload
+    throw err;
+  }
+  renderPush(true);
+}));
 
 start();

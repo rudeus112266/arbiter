@@ -41,6 +41,8 @@ export function createOrLoadLocalWallet() {
   return walletFrom(keypair);
 }
 
+export const isAddress = (text) => StrKey.isValidEd25519PublicKey(text);
+
 /** Address of the wallet left in this browser, or null. */
 export const savedAddress = () => loadLocalWallet()?.address ?? null;
 
