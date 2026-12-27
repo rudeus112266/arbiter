@@ -3,6 +3,7 @@ import { BACKEND_URL } from './backendUrl.js';
 import { askSandbox } from './sandboxAsk.js';
 import { createSession } from './session.js';
 import { messageOf, errorFromResponse } from './errors.js';
+import { initPaidAskPanel } from './paidAskPanel.js';
 
 const session = createSession({ backendUrl: BACKEND_URL, onStatus: log });
 
@@ -27,6 +28,8 @@ function log(message) {
   el.log.prepend(li);
 }
 
+const paidAsk = initPaidAskPanel({ session, backendUrl: BACKEND_URL, onSettled: () => loadQuestions({ silent: true }) });
+
 function setConnectButtonsBusy(busy) {
   el.btnConnect.disabled = busy;
   el.btnQuickStart.disabled = busy;
@@ -48,6 +51,7 @@ el.btnQuickStart.addEventListener('click', () => login(session.quickStart));
 
 el.btnLogout.addEventListener('click', () => {
   session.logout();
+  paidAsk.refresh();
   el.connect.classList.remove('hidden');
   el.dashboard.classList.add('hidden');
   render({ questions: [], totalSpend: '0.00', totalTracked: 0, successRate: null });
@@ -60,6 +64,7 @@ async function onLoggedIn({ silent }) {
   el.connect.classList.add('hidden');
   el.dashboard.classList.remove('hidden');
   log(`Logged in as ${address}`);
+  paidAsk.refresh();
   await loadQuestions({ silent });
 }
 

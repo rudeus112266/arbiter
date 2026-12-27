@@ -70,6 +70,35 @@
           </div>
         </div>
 
+        <section id="panel-paid-ask" class="paid-ask" aria-labelledby="paid-heading">
+          <h2 id="paid-heading">Ask people, paid with test USDC</h2>
+          <p class="muted small" id="paid-people"></p>
+          <form id="paid-form" class="ask-form">
+            <label for="paid-question">Your question</label>
+            <textarea id="paid-question" rows="3" maxlength="2000" required></textarea>
+            <label for="paid-tier">Who should answer</label>
+            <select id="paid-tier">
+              <option value="standard">Standard: from 0.25 USDC, needs 2 of 3 people to agree</option>
+            </select>
+            <button id="paid-quote" type="submit">See the price</button>
+          </form>
+          <div id="paid-confirm" class="hidden">
+            <p>Price: <strong id="paid-price"></strong>. You get a full refund if people do not agree on an answer.</p>
+            <button id="paid-pay" type="button">Pay</button>
+            <button id="paid-cancel" class="secondary" type="button">Cancel</button>
+          </div>
+          <div id="paid-resume" class="hidden">
+            <p id="paid-resume-text"></p>
+            <button id="paid-resume-btn" type="button">Resume</button>
+          </div>
+          <p id="paid-status" class="muted small" role="status" aria-live="polite"></p>
+          <div id="paid-result" class="ask-answer hidden" role="status">
+            <strong id="paid-result-title"></strong>
+            <p id="paid-answer"></p>
+            <p id="paid-detail" class="muted small"></p>
+          </div>
+        </section>
+
         <ul id="question-list" class="question-list">
           <li class="muted small" id="question-list-empty">No questions yet.</li>
         </ul>
