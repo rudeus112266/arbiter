@@ -50,10 +50,11 @@ import {
   settleReservation,
 } from './billing.js';
 import { logger, httpLogger } from './logger.js';
+import { forwardAsyncErrors, requireStellarAddress, notFoundHandler, errorHandler } from './httpSafety.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const app = express();
+const app = forwardAsyncErrors(express());
 // One structured log line per request (method/path/status/duration/request
 // id), and req.log is available in every handler below for attaching
 // further context (questionId, workerId, etc.) to that same request's
@@ -312,16 +313,11 @@ app.post('/oracle', rateLimited('oracle', byIp), async (req, res) => {
 // does.
 // ---------------------------------------------------------------------
 
-app.post('/payers/:address/session/challenge', rateLimited('push', byIp), async (req, res) => {
-  try {
-    const xdr = await buildChallengeXdr(req.params.address);
-    res.json({ xdr });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
+app.post('/payers/:address/session/challenge', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
+  res.json({ xdr: await buildChallengeXdr(req.params.address) });
 });
 
-app.post('/payers/:address/session', rateLimited('push', byIp), async (req, res) => {
+app.post('/payers/:address/session', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
   const { signedXdr } = req.body || {};
   if (!signedXdr) return res.status(400).json({ error: 'signedXdr is required' });
   const session = await verifyChallengeAndIssueSession(req.params.address, signedXdr);
@@ -329,8 +325,8 @@ app.post('/payers/:address/session', rateLimited('push', byIp), async (req, res)
   res.json(session);
 });
 
-app.get('/payers/:address/balance', async (req, res) => {
-  if (requiresAuth(req.params.address) && verifySessionToken(req.query.token) !== req.params.address) {
+app.get('/payers/:address/balance', requireStellarAddress, async (req, res) => {
+  if (verifySessionToken(req.query.token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
   }
   try {
@@ -355,8 +351,8 @@ app.get('/oracle/:jobId', async (req, res) => {
 // after JOB_RESULT_TTL_MS same as everything else in jobs.js, so very old
 // entries in the index may resolve to nothing — filtered out below rather
 // than surfaced as broken rows.
-app.get('/payers/:address/questions', async (req, res) => {
-  if (requiresAuth(req.params.address) && verifySessionToken(req.query.token) !== req.params.address) {
+app.get('/payers/:address/questions', requireStellarAddress, async (req, res) => {
+  if (verifySessionToken(req.query.token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
   }
   const ids = await getPayerQuestionIds(req.params.address);
@@ -425,13 +421,13 @@ app.get('/billing/account', async (req, res) => {
 
 app.post('/sponsor/onboard/build', rateLimited('sponsor', byIp), async (req, res) => {
   const { address } = req.body || {};
-  if (!address) return res.status(400).json({ error: 'address is required' });
+  if (!requiresAuth(address)) return res.status(400).json({ error: 'address must be a valid Stellar address (G...)' });
   try {
     const xdr = await buildSponsoredOnboardTx(address);
     res.json({ xdr });
   } catch (err) {
     req.log.error({ err }, 'sponsor onboard/build failed');
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'could not build the onboarding transaction — try again shortly' });
   }
 });
 
@@ -508,23 +504,23 @@ app.post('/sponsor/withdraw', rateLimited('sponsor', byIp), async (req, res) => 
 // Worker on-chain balances — accrued earnings and staked bond.
 // ---------------------------------------------------------------------
 
-app.get('/workers/:address/owed', async (req, res) => {
+app.get('/workers/:address/owed', requireStellarAddress, async (req, res) => {
   try {
     const owedStroops = await getOwedOnChain(req.params.address);
     res.json({ owedStroops: owedStroops.toString(), owed: stroopsToUsdc(owedStroops) });
   } catch (err) {
     req.log.error({ err }, 'worker owed lookup failed');
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'failed to read the accrued balance' });
   }
 });
 
-app.get('/workers/:address/stake', async (req, res) => {
+app.get('/workers/:address/stake', requireStellarAddress, async (req, res) => {
   try {
     const stakeStroops = await getStakeOnChain(req.params.address);
     res.json({ stakeStroops: stakeStroops.toString(), stake: stroopsToUsdc(stakeStroops) });
   } catch (err) {
     req.log.error({ err }, 'worker stake lookup failed');
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'failed to read the stake' });
   }
 });
 
@@ -585,16 +581,11 @@ app.post('/workers/:address/push-unsubscribe', rateLimited('push', byIp), async 
 // workerId convenience remains open (see workerAuth.js for why that's safe).
 // ---------------------------------------------------------------------
 
-app.post('/workers/:address/session/challenge', rateLimited('push', byIp), async (req, res) => {
-  try {
-    const xdr = await buildChallengeXdr(req.params.address);
-    res.json({ xdr });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
+app.post('/workers/:address/session/challenge', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
+  res.json({ xdr: await buildChallengeXdr(req.params.address) });
 });
 
-app.post('/workers/:address/session', rateLimited('push', byIp), async (req, res) => {
+app.post('/workers/:address/session', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
   const { signedXdr } = req.body || {};
   if (!signedXdr) return res.status(400).json({ error: 'signedXdr is required' });
   const session = await verifyChallengeAndIssueSession(req.params.address, signedXdr);
@@ -753,6 +744,9 @@ app.post('/anchor/report', rateLimited('push', byIp), async (req, res) => {
 
 // Serve the built worker UI from the same Express app.
 app.use(express.static(path.join(__dirname, '../../app/dist')));
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 app.listen(config.port, () => {
   logger.info(

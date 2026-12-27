@@ -589,11 +589,10 @@ describe('/sponsor/* rate limiting', () => {
       });
       results.push(res.status);
     }
-    // The first two get past the rate limiter and fail with 500 (no
-    // PLATFORM_SECRET configured in this test environment) — what matters
-    // is the limiter fires exactly after the configured max, before ever
-    // reaching a 429.
-    assert.deepEqual(results, [500, 500, 429, 429]);
+    // The first two get past the rate limiter and are refused as an invalid
+    // address — what matters is that the limiter fires exactly after the
+    // configured max.
+    assert.deepEqual(results, [400, 400, 429, 429]);
   });
 });
 
