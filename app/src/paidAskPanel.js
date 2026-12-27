@@ -84,7 +84,8 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
       show(el.result, false);
       status('Getting the price…');
       const expectedContractId = await (await calls()).getContractId();
-      quoted = await ask.quote(el.question.value, el.tier.value, { expectedContractId });
+      const [q] = await Promise.all([ask.quote(el.question.value, el.tier.value, { expectedContractId }), showPeople()]);
+      quoted = q;
       el.price.textContent = `${usdc(quoted.amount)} (test money)`;
       el.pay.textContent = `Pay ${usdc(quoted.amount)}`;
       status(quoted.surgeMultiplier > 1 ? 'The price is higher than usual because few people are online.' : '');
@@ -124,10 +125,8 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
   }));
 
   async function loadOptions() {
-    const [config, stats] = await Promise.all([
-      serverConfig.loadConfig(),
-      fetch(`${backendUrl}/stats`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ]);
+    showPeople();
+    const config = await serverConfig.loadConfig();
     const tiers = (config.tiers || []).filter((t) => t.key !== 'instant' || config.instantAvailable);
     if (tiers.length) {
       const selected = el.tier.value;
@@ -140,12 +139,15 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
       }));
       if (tiers.some((t) => t.key === selected)) el.tier.value = selected;
     }
-    if (stats) {
-      const n = stats.onlineWorkers;
-      el.people.textContent = n >= 2
-        ? `${n} people are online to answer.`
-        : `${n === 1 ? 'Only 1 person is' : 'Nobody is'} online to answer right now, so a paid question will most likely be refunded.`;
-    }
+  }
+
+  /** Read again with every price: a stale count next to the Pay button misleads. */
+  async function showPeople() {
+    const stats = await fetch(`${backendUrl}/stats`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const n = stats?.onlineWorkers;
+    if (typeof n !== 'number') el.people.textContent = '';
+    else if (n >= 2) el.people.textContent = `${n} people are online to answer.`;
+    else el.people.textContent = `${n === 1 ? 'Only 1 person is' : 'Nobody is'} online to answer right now, so a paid question will most likely be refunded.`;
   }
 
   /** Call after login, logout and wallet changes. */

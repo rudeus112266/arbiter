@@ -196,8 +196,9 @@ export function describeOutcome(job) {
     case 'lost_race_to_timeout_refund':
       return { kind: 'refunded', title: 'Refunded in full', detail: job.reason || 'People did not agree on an answer.' };
     case 'refund_pending_timeout':
-      return { kind: 'pending', title: 'Refund not completed yet', detail: `The automatic refund failed. The contract lets anyone refund question ${job.questionId} after its time limit.` };
+    case 'settlement_unconfirmed':
+      return { kind: 'pending', title: 'Still being settled', detail: 'The network did not confirm this in time. Arbiter keeps trying by itself; press Refresh in a few minutes to see the result.' };
     default:
-      return { kind: 'pending', title: 'Status unknown', detail: 'Check again in a minute.' };
+      return { kind: 'pending', title: 'Status unknown', detail: 'Press Refresh in a minute to check again.' };
   }
 }

@@ -1,6 +1,6 @@
 import { $, show, setStatus, withBusy, sentence, copyText, shortAddress } from './ui.js';
 import { messageOf } from './errors.js';
-import { createSession } from './session.js';
+import { createSession, safeStorage } from './session.js';
 import { createAccount, usdcAsset, formatUsdc } from './account.js';
 import { serverConfig } from './serverConfig.js';
 
@@ -32,7 +32,12 @@ export function initWalletUi({ backendUrl, onLogin, onLogout, onAccount = () => 
 
   let config = {};
   let account = null;
-  const faucetDone = new Set(); // addresses this page already claimed for
+  // Remembered so the button doesn't come back after a refresh. Only a hint:
+  // the server decides who may claim.
+  const FAUCET_KEY = 'arbiter_faucet_claimed';
+  const storage = safeStorage(() => localStorage);
+  const hasClaimed = (address) => (storage.getItem(FAUCET_KEY) || '').split(',').includes(address);
+  const rememberClaim = (address) => { if (!hasClaimed(address)) storage.setItem(FAUCET_KEY, [storage.getItem(FAUCET_KEY), address].filter(Boolean).join(',')); };
 
   // --- Server state --------------------------------------------------------
   // Said up front: a login that can only fail should not be offered.
@@ -66,7 +71,7 @@ export function initWalletUi({ backendUrl, onLogin, onLogout, onAccount = () => 
       el.balance.textContent = `${formatUsdc(state.balance)} test USDC`;
       show(el.checkAccount, false);
       show(el.onboardPanel, !state.ready);
-      const canClaim = state.ready && Boolean(config.faucet?.enabled) && !faucetDone.has(address);
+      const canClaim = state.ready && Boolean(config.faucet?.enabled) && !hasClaimed(address);
       show(el.faucet, canClaim);
       if (config.faucet?.amount) el.faucet.textContent = `Get ${Number(config.faucet.amount)} test USDC`;
       onAccount({ ...state, canClaim });
@@ -94,7 +99,7 @@ export function initWalletUi({ backendUrl, onLogin, onLogout, onAccount = () => 
     setStatus(el.status, 'Sending test USDC to your wallet…');
     const { balance } = await account.load(address);
     const { amount, pending, alreadyClaimed } = await account.claimTestUsdc();
-    faucetDone.add(address);
+    rememberClaim(address);
     if (alreadyClaimed) setStatus(el.status, 'This wallet has already had its free test USDC.');
     else if (pending) {
       setStatus(el.status, `${formatUsdc(amount)} test USDC is on its way. This can take up to a minute…`);
