@@ -1,6 +1,6 @@
 import { Horizon, TransactionBuilder, Operation, Asset, BASE_FEE, Address, xdr, nativeToScVal, StrKey } from '@stellar/stellar-sdk';
 import { config } from './config.js';
-import { getAdminKeypair, u64Arg, addressArg } from './stellarClient.js';
+import { getAdminKeypair, u64Arg, addressArg, serializePlatformTx } from './stellarClient.js';
 import { withRetry } from './retry.js';
 import { store } from './store.js';
 
@@ -28,27 +28,67 @@ export class SponsorValidationError extends Error {
   }
 }
 
-function usdcAsset() {
+/** The onboarding transaction can't be applied any more (the platform's
+ * sequence number moved, or the account changed since it was built), but
+ * nothing is wrong with the request: build, sign and submit again. */
+export class OnboardRetryError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'OnboardRetryError';
+  }
+}
+
+export function usdcAsset() {
   return new Asset(config.usdc.code, config.usdc.issuer);
+}
+
+/** The account as Horizon sees it, or null if it doesn't exist yet. */
+async function loadAccountOrNull(address, label) {
+  try {
+    return await withRetry(() => getHorizon().loadAccount(address), { ...HORIZON_RETRY_OPTS, label, isRetryable: (err) => horizonStatus(err) !== 404 });
+  } catch (err) {
+    if (horizonStatus(err) === 404) return null;
+    throw err;
+  }
+}
+const horizonStatus = (err) => err?.response?.status ?? err?.status;
+
+export function hasUsdcTrustline(account) {
+  return Boolean(account?.balances?.some((b) => b.asset_code === config.usdc.code && b.asset_issuer === config.usdc.issuer));
+}
+
+/** Whether `address` can receive test USDC right now. */
+export async function canHoldUsdc(address) {
+  return hasUsdcTrustline(await loadAccountOrNull(address, 'horizon.loadAccount(trustline)'));
 }
 
 /**
  * The standard Stellar "sponsored reserves" sandwich: the platform pays the
  * base reserve + fees for creating the worker's account and USDC trustline,
- * so a worker who has never held a stroop of XLM can still onboard. Returns
- * unsigned XDR for the worker to co-sign; the platform's own signature is
- * added in finalizeSponsoredOnboardTx.
+ * so a worker who has never held a stroop of XLM can still onboard. Someone
+ * whose account already exists (their own wallet) gets the same sandwich
+ * without createAccount, which would fail. Returns { xdr } — unsigned, for
+ * the worker to co-sign; the platform's own signature is added in
+ * finalizeSponsoredOnboardTx — or { alreadyOnboarded: true } when there is
+ * nothing to do.
  */
 export async function buildSponsoredOnboardTx(workerAddress) {
   const admin = getAdminKeypair();
+  if (workerAddress === admin.publicKey() || workerAddress === config.usdc.issuer) {
+    throw new SponsorValidationError('onboard: this address cannot be onboarded');
+  }
+  const existing = await loadAccountOrNull(workerAddress, 'horizon.loadAccount(worker)');
+  if (hasUsdcTrustline(existing)) return { alreadyOnboarded: true };
+
   const platformAccount = await withRetry(() => getHorizon().loadAccount(admin.publicKey()), {
     ...HORIZON_RETRY_OPTS,
     label: 'horizon.loadAccount',
   });
 
-  const tx = new TransactionBuilder(platformAccount, { fee: BASE_FEE, networkPassphrase: config.networkPassphrase })
-    .addOperation(Operation.beginSponsoringFutureReserves({ sponsoredId: workerAddress }))
-    .addOperation(Operation.createAccount({ destination: workerAddress, startingBalance: '0' }))
+  const builder = new TransactionBuilder(platformAccount, { fee: BASE_FEE, networkPassphrase: config.networkPassphrase })
+    .addOperation(Operation.beginSponsoringFutureReserves({ sponsoredId: workerAddress }));
+  if (!existing) builder.addOperation(Operation.createAccount({ destination: workerAddress, startingBalance: '0' }));
+  const tx = builder
     .addOperation(Operation.changeTrust({ asset: usdcAsset(), source: workerAddress }))
     .addOperation(Operation.endSponsoringFutureReserves({ source: workerAddress }))
     .setTimeout(ONBOARD_TX_TIMEOUT_S)
@@ -59,10 +99,10 @@ export async function buildSponsoredOnboardTx(workerAddress) {
   // The hash covers the whole tx body (source, seq, fee, ops, preconditions)
   // and not signatures, so the worker's signature doesn't change it.
   await store.set(onboardKey(tx.hash()), workerAddress, (ONBOARD_TX_TIMEOUT_S + 30) * 1000);
-  return tx.toXDR();
+  return { xdr: tx.toXDR() };
 }
 
-// buildSponsoredOnboardTx sets BASE_FEE per op (4 ops). Allow headroom for
+// buildSponsoredOnboardTx sets BASE_FEE per op (at most 4 ops). Allow headroom for
 // surge pricing, but never an arbitrary fee paid from the platform account.
 const MAX_ONBOARD_FEE_STROOPS = 4 * Number(BASE_FEE) * 10;
 const ONBOARD_TX_TIMEOUT_S = 180;
@@ -72,10 +112,17 @@ const onboardKey = (hash) => `onboard-tx:${hash.toString('hex')}`;
  * The platform signature on an onboarding tx authorizes everything in it
  * whose source is the platform account, so the platform may only ever sign
  * the exact sponsored-reserves sandwich buildSponsoredOnboardTx() produces:
- * same source, same four operations in the same order, one worker address
- * throughout, the configured USDC asset, a zero starting balance, a bounded
- * fee and an expiry. Anything else is rejected before the key is touched.
+ * same source, one of its two exact operation lists (with or without
+ * createAccount), one worker address throughout, the configured USDC asset
+ * at the default limit, a zero starting balance, a bounded fee and an
+ * expiry. Anything else is rejected before the key is touched.
  */
+const ONBOARD_SHAPES = [
+  ['beginSponsoringFutureReserves', 'createAccount', 'changeTrust', 'endSponsoringFutureReserves'], // new account
+  ['beginSponsoringFutureReserves', 'changeTrust', 'endSponsoringFutureReserves'], // existing account, no trustline
+];
+const MAX_TRUST_LIMIT = '922337203685.4775807';
+
 export function assertOnboardTxShape(tx, platformPublicKey) {
   const fail = (why) => {
     throw new SponsorValidationError(`onboard: ${why}`);
@@ -88,17 +135,19 @@ export function assertOnboardTxShape(tx, platformPublicKey) {
   if (tx.memo && tx.memo.type !== 'none') fail('memo not allowed');
 
   const ops = tx.operations;
-  const expected = ['beginSponsoringFutureReserves', 'createAccount', 'changeTrust', 'endSponsoringFutureReserves'];
-  if (ops.length !== expected.length || ops.some((op, i) => op.type !== expected[i])) {
-    fail(`operations must be exactly ${expected.join(', ')}`);
+  const matches = (shape) => ops.length === shape.length && ops.every((op, i) => op.type === shape[i]);
+  if (!ONBOARD_SHAPES.some(matches)) {
+    fail(`operations must be exactly ${ONBOARD_SHAPES.map((shape) => shape.join(', ')).join(' or ')}`);
   }
-  const [begin, create, trust, end] = ops;
+  const byType = Object.fromEntries(ops.map((op) => [op.type, op]));
+  const { beginSponsoringFutureReserves: begin, createAccount: create, changeTrust: trust, endSponsoringFutureReserves: end } = byType;
   const worker = begin.sponsoredId;
   if (!StrKey.isValidEd25519PublicKey(worker) || worker === platformPublicKey) fail('invalid worker address');
   const platformSourced = (op) => op.source === undefined || op.source === platformPublicKey;
-  if (!platformSourced(begin) || !platformSourced(create)) fail('sponsor operations must be sourced by the platform');
-  if (create.destination !== worker || Number(create.startingBalance) !== 0) fail('createAccount must create the sponsored worker with a zero balance');
+  if (!platformSourced(begin) || (create && !platformSourced(create))) fail('sponsor operations must be sourced by the platform');
+  if (create && (create.destination !== worker || Number(create.startingBalance) !== 0)) fail('createAccount must create the sponsored worker with a zero balance');
   if (trust.source !== worker || !(trust.line instanceof Asset) || !trust.line.equals(usdcAsset())) fail('changeTrust must add the USDC trustline on the worker account');
+  if (trust.limit !== MAX_TRUST_LIMIT) fail('changeTrust must use the default limit');
   if (end.source !== worker) fail('endSponsoringFutureReserves must be sourced by the worker');
   return worker;
 }
@@ -118,11 +167,29 @@ export async function finalizeSponsoredOnboardTx(workerSignedXdr) {
   }
   await store.delete(key); // single use
   tx.sign(admin);
-  const res = await withRetry(() => getHorizon().submitTransaction(tx), {
-    ...HORIZON_RETRY_OPTS,
-    label: 'horizon.submitTransaction(onboard)',
-  });
-  return { hash: res.hash };
+  try {
+    // Queued behind settlements: submitted alongside one, whichever landed
+    // second would fail on the sequence number, and it could be the payout.
+    const res = await serializePlatformTx(() =>
+      withRetry(() => getHorizon().submitTransaction(tx), {
+        ...HORIZON_RETRY_OPTS,
+        label: 'horizon.submitTransaction(onboard)',
+      }),
+    );
+    return { hash: res.hash };
+  } catch (err) {
+    if (onboardCanBeRebuilt(err)) throw new OnboardRetryError('onboarding was overtaken by another transaction — build and sign it again');
+    throw err;
+  }
+}
+
+/** Horizon rejections that a freshly built transaction would not hit: the
+ * platform's sequence number was used by someone else's signup or payout in
+ * the meantime, the time bounds ran out, or the account was created since. */
+function onboardCanBeRebuilt(err) {
+  // The SDK hands back either the HTTP response or just its body.
+  const codes = (err?.response?.data ?? err?.response)?.extras?.result_codes ?? {};
+  return ['tx_bad_seq', 'tx_too_late'].includes(codes.transaction) || Boolean(codes.operations?.includes('op_already_exists'));
 }
 
 // ---------------------------------------------------------------------

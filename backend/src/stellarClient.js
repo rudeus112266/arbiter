@@ -125,10 +125,14 @@ export function createSerialQueue() {
   };
 }
 
-const serializeAdminCall = createSerialQueue();
+/** The one queue for every transaction that consumes the platform account's
+ * sequence number: contract calls below, sponsored onboarding (sponsor.js)
+ * and the testnet faucet (faucet.js). Fee-bumps don't belong here — they use
+ * the inner transaction's sequence, not the platform's. */
+export const serializePlatformTx = createSerialQueue();
 
 function invokeAsAdmin(method, scValArgs) {
-  return serializeAdminCall(() => runInvokeAsAdmin(method, scValArgs));
+  return serializePlatformTx(() => runInvokeAsAdmin(method, scValArgs));
 }
 
 export async function resolveQuestion(questionId, matchingWorkerAddresses, losingWorkerAddresses = []) {

@@ -22,6 +22,7 @@ import {
   buildSponsoredOnboardTx,
   finalizeSponsoredOnboardTx,
   SponsorValidationError,
+  OnboardRetryError,
   feeBumpSubmitPayment,
   feeBumpStake,
   feeBumpWithdraw,
@@ -423,9 +424,9 @@ app.post('/sponsor/onboard/build', rateLimited('sponsor', byIp), async (req, res
   const { address } = req.body || {};
   if (!requiresAuth(address)) return res.status(400).json({ error: 'address must be a valid Stellar address (G...)' });
   try {
-    const xdr = await buildSponsoredOnboardTx(address);
-    res.json({ xdr });
+    res.json(await buildSponsoredOnboardTx(address));
   } catch (err) {
+    if (err instanceof SponsorValidationError) return res.status(400).json({ error: err.message });
     req.log.error({ err }, 'sponsor onboard/build failed');
     res.status(500).json({ error: 'could not build the onboarding transaction — try again shortly' });
   }
@@ -441,6 +442,10 @@ app.post('/sponsor/onboard/submit', rateLimited('sponsor', byIp), async (req, re
     if (err instanceof SponsorValidationError) {
       req.log.warn({ err: err.message }, 'sponsor onboard/submit rejected');
       return res.status(400).json({ error: err.message });
+    }
+    if (err instanceof OnboardRetryError) {
+      req.log.warn('sponsor onboard/submit overtaken — asked the client to rebuild');
+      return res.status(409).json({ error: err.message, retryable: true });
     }
     req.log.error({ err }, 'sponsor onboard/submit failed');
     res.status(500).json({ error: 'onboarding submission failed — try again shortly' });
