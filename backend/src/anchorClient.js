@@ -42,3 +42,16 @@ export async function getAnchorConfig() {
   cached = { config: resolved, expiresAt: Date.now() + CACHE_TTL_MS };
   return resolved;
 }
+
+/** Origins the browser contacts for fiat rails (see anchor.js in the app):
+ * the anchor's domain plus, once its stellar.toml has been read, whichever
+ * hosts it puts its endpoints on. Only https ones. */
+export function anchorOrigins() {
+  if (!isAnchorConfigured()) return [];
+  const { webAuthEndpoint, transferServerSep24, kycServer, quoteServer } = cached?.config ?? {};
+  return [`https://${config.anchor.homeDomain}`, webAuthEndpoint, transferServerSep24, kycServer, quoteServer]
+    .filter((url) => URL.canParse(url ?? ''))
+    .map((url) => new URL(url))
+    .filter((url) => url.protocol === 'https:')
+    .map((url) => url.origin);
+}

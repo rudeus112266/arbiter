@@ -42,7 +42,7 @@ import { checkRateLimit } from './rateLimit.js';
 import { issueSandboxChallenge, startSandboxFulfillment } from './sandbox.js';
 import { requireAdmin } from './adminAuth.js';
 import { listTransactions, listWorkers, listPayers, getTreasury, getFeeRevenue, listAnchorPayouts, listAnchorKyc } from './admin.js';
-import { getAnchorConfig, isAnchorConfigured } from './anchorClient.js';
+import { getAnchorConfig, isAnchorConfigured, anchorOrigins } from './anchorClient.js';
 import { recordAnchorTransaction, recordAnchorKyc } from './anchorRecords.js';
 import { resolveApiKey } from './apiKeyAuth.js';
 import {
@@ -56,6 +56,7 @@ import {
   settleReservation,
 } from './billing.js';
 import { logger, httpLogger } from './logger.js';
+import { securityHeaders } from './securityHeaders.js';
 import { forwardAsyncErrors, requireStellarAddress, notFoundHandler, errorHandler } from './httpSafety.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -68,6 +69,10 @@ const app = forwardAsyncErrors(express());
 if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
 
 app.use(httpLogger);
+
+app.disable('x-powered-by');
+const chainOrigins = [config.horizonUrl, config.sorobanRpcUrl].map((url) => new URL(url).origin);
+app.use(securityHeaders(() => [...chainOrigins, ...anchorOrigins()]));
 
 // Wide open ('*') by default for local dev; set ALLOWED_ORIGINS to a
 // comma-separated list to lock this down for a real deployment. Wide-open
@@ -839,6 +844,8 @@ app.listen(config.port, () => {
     { port: config.port, contractId: config.contractId || null, network: config.networkPassphrase, allowedOrigins: config.allowedOrigins },
     `Arbiter backend listening on :${config.port}`,
   );
+  // Warms the cache: the content security policy lists the anchor's hosts.
+  getAnchorConfig().catch((err) => logger.warn({ err }, 'could not read the anchor\'s stellar.toml yet'));
   if (paymentsConfigured) {
     startRecovery();
     checkContractInterface(); // reports to the log; never holds up startup
