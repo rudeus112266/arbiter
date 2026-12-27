@@ -79,7 +79,8 @@ describe('error responses', () => {
   });
 
   test('routes that need a Stellar address refuse anything else with 400', async () => {
-    for (const bad of ['nope', `${address.slice(0, -1)}A`, 'S'.repeat(56)]) {
+    const badChecksum = address.slice(0, -1) + (address.endsWith('A') ? 'B' : 'A');
+    for (const bad of ['nope', badChecksum, 'S'.repeat(56)]) {
       for (const [path, method] of [
         [`/workers/${bad}/owed`, 'GET'],
         [`/workers/${bad}/stake`, 'GET'],

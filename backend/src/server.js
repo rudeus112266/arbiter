@@ -74,6 +74,12 @@ app.use(httpLogger);
 // limiting below, not a substitute for it.
 app.use(cors(config.allowedOrigins.includes('*') ? { origin: '*' } : { origin: config.allowedOrigins }));
 
+// The built app at / and the landing page at /welcome/, same origin as the
+// API. Ahead of the demo-only gate below: pages are harmless, and the demo
+// needs them.
+app.use(express.static(path.join(__dirname, '../../app/dist'), { dotfiles: 'ignore' }));
+app.use('/welcome', express.static(path.join(__dirname, '../../landing'), { dotfiles: 'ignore' }));
+
 // Keyless public demo: without a contract, POST /oracle would still hand out
 // payment instructions, so only the free sandbox's routes are reachable.
 if (config.demoOnly) {
@@ -811,9 +817,6 @@ app.post('/anchor/report', rateLimited('push', byIp), async (req, res) => {
     res.status(400).json({ error: err.message });
   }
 });
-
-// Serve the built worker UI from the same Express app.
-app.use(express.static(path.join(__dirname, '../../app/dist')));
 
 app.use(notFoundHandler);
 app.use(errorHandler);
