@@ -45,13 +45,15 @@ export async function getPayerQuestionIds(payerAddress) {
  * Pure aggregation so it's testable without needing real chain-derived
  * job data — `jobs[i]` may be null/undefined if a job record has expired
  * (see jobs.js's TTL), which is filtered out rather than surfaced as a
- * broken row.
+ * broken row. Spend is money that actually left the payer: refunded
+ * questions cost nothing, and one in progress may still be refunded.
  */
 export function summarizePayerQuestions(ids, jobs) {
   const questions = ids.map((questionId, i) => ({ questionId, ...jobs[i] })).filter((q) => q.status);
 
-  const totalSpendStroops = questions.reduce((sum, q) => sum + BigInt(q.amountStroops || 0), 0n);
-  const resolved = questions.filter((q) => q.outcome === 'resolved').length;
+  const paidFor = questions.filter((q) => q.outcome === 'resolved');
+  const totalSpendStroops = paidFor.reduce((sum, q) => sum + BigInt(q.amountStroops || 0), 0n);
+  const resolved = paidFor.length;
   const settled = questions.filter((q) => q.status === 'settled').length;
 
   return {

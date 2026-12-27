@@ -50,7 +50,7 @@ test('summarizePayerQuestions computes spend and success rate from settled jobs,
 
   assert.equal(summary.totalTracked, 4);
   assert.equal(summary.questions.length, 3); // the null/expired one is dropped
-  assert.equal(summary.totalSpendStroops, 9_000_000n); // 2.5m + 2.5m + 4m, expired excluded
+  assert.equal(summary.totalSpendStroops, 2_500_000n); // only q1: q2 was refunded, q3 is still in flight
   assert.equal(summary.settled, 2); // only q1/q2 are settled; q3 is still in flight
   assert.equal(summary.resolved, 1);
   assert.equal(summary.successRate, 0.5);
@@ -59,7 +59,7 @@ test('summarizePayerQuestions computes spend and success rate from settled jobs,
 test('summarizePayerQuestions returns a null success rate when nothing has settled yet', () => {
   const summary = summarizePayerQuestions(['q1'], [{ status: 'awaiting_workers', amountStroops: '2500000' }]);
   assert.equal(summary.successRate, null);
-  assert.equal(summary.totalSpendStroops, 2_500_000n);
+  assert.equal(summary.totalSpendStroops, 0n); // may still be refunded
 });
 
 test('summarizePayerQuestions on an empty history returns zeroed, non-throwing output', () => {
@@ -68,4 +68,10 @@ test('summarizePayerQuestions on an empty history returns zeroed, non-throwing o
   assert.equal(summary.totalTracked, 0);
   assert.equal(summary.totalSpendStroops, 0n);
   assert.equal(summary.successRate, null);
+});
+
+test('no outcome other than resolved counts as spend', () => {
+  const jobs = ['refunded', 'refund_pending_timeout', 'lost_race_to_timeout_refund', 'settlement_unconfirmed']
+    .map((outcome) => ({ status: 'settled', outcome, amountStroops: '2500000' }));
+  assert.equal(summarizePayerQuestions(['a', 'b', 'c', 'd'], jobs).totalSpendStroops, 0n);
 });
