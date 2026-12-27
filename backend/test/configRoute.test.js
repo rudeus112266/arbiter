@@ -11,7 +11,7 @@ let withKey;
 before(async () => {
   server = await spawnServer({ FAUCET_ENABLED: 'true' }, preload);
   demo = await spawnServer({ DEMO_ONLY: 'true' });
-  withKey = await spawnServer({ ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' });
+  withKey = await spawnServer({ ANCHOR_HOME_DOMAIN: 'anchor.invalid', ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' });
 });
 after(() => Promise.all([server, demo, withKey].map((s) => s?.stop())));
 const config = async (s) => {
@@ -22,7 +22,7 @@ const config = async (s) => {
 
 test('GET /config describes the deployment and nothing secret', async () => {
   const body = await config(server);
-  assert.deepEqual(Object.keys(body).sort(), ['contractId', 'demoOnly', 'faucet', 'instantAvailable', 'network', 'pushEnabled', 'tiers', 'timeoutLedgers', 'usdc']);
+  assert.deepEqual(Object.keys(body).sort(), ['anchorEnabled', 'contractId', 'demoOnly', 'faucet', 'instantAvailable', 'network', 'pushEnabled', 'tiers', 'timeoutLedgers', 'usdc']);
   assert.equal(body.network, PASSPHRASE);
   assert.match(body.contractId, /^C/);
   assert.match(body.usdc.issuer, /^G/);
@@ -31,6 +31,7 @@ test('GET /config describes the deployment and nothing secret', async () => {
   assert.equal(body.demoOnly, false);
   assert.equal(body.instantAvailable, false);
   assert.equal(body.pushEnabled, false);
+  assert.equal(body.anchorEnabled, false);
   assert.doesNotMatch(JSON.stringify(body), /"S[A-Z2-7]{55}"/);
 });
 
@@ -64,7 +65,8 @@ test('someone who already paid is not turned away', async () => {
   assert.match((await res.json()).reason, /unknown or expired/);
 });
 
-test('with an LLM key, instant is quoted normally', async () => {
+test('optional features show up once they are configured', async () => {
+  assert.equal((await config(withKey)).anchorEnabled, true);
   assert.equal((await config(withKey)).instantAvailable, true);
   assert.equal((await postJson(`${withKey.base}/oracle`, { question: 'q', tier: 'instant' })).status, 402);
 });

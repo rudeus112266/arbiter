@@ -140,6 +140,7 @@ app.get('/config', (req, res) => {
     demoOnly: config.demoOnly,
     instantAvailable: isLlmConfigured(),
     pushEnabled: isPushConfigured(),
+    anchorEnabled: isAnchorConfigured(),
   });
 });
 
