@@ -36,7 +36,8 @@ test('scripts and styles only from our own origin; connections only to the confi
   const csp = directives(await fetch(`${server.base}/welcome/`));
   assert.deepEqual(csp['script-src'], ["'self'"]);
   assert.deepEqual(csp['style-src'], ["'self'"]);
-  assert.deepEqual(csp['connect-src'], ["'self'", 'https://horizon.example', 'https://rpc.example:8443']);
+  assert.deepEqual(csp['connect-src'], ["'self'", 'https://horizon.example', 'https://rpc.example:8443', 'https://h4n.app']);
+  assert.deepEqual(csp['frame-src'], ['https://hot-labs.org']);
   assert.deepEqual(csp['frame-ancestors'], ["'none'"]);
   const { 'style-src-attr': attr, ...rest } = csp;
   assert.deepEqual(attr, ["'unsafe-inline'"]); // the wallet picker; attributes only

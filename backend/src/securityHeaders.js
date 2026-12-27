@@ -14,7 +14,10 @@ export function contentSecurityPolicy(connect = []) {
     'style-src-attr': ["'unsafe-inline'"],
     // Wallet logos in the wallet picker.
     'img-src': ["'self'", 'data:', 'https://stellar.creit.tech', 'https://storage.herewallet.app'],
-    'connect-src': ["'self'", ...new Set(connect)],
+    // HOT Wallet, one of the wallets on offer, signs in a frame from
+    // hot-labs.org and passes the request through h4n.app.
+    'connect-src': ["'self'", ...new Set(connect), 'https://h4n.app'],
+    'frame-src': ['https://hot-labs.org'],
     'object-src': ["'none'"],
     'base-uri': ["'none'"],
     'form-action': ["'self'"],
