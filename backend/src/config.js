@@ -46,6 +46,9 @@ export const config = Object.freeze({
   // settlement transaction's own result was lost (see oracle.js).
   settlementRecheckMs: num(process.env.SETTLEMENT_RECHECK_MS, 3_000),
 
+  // On SIGTERM, how long to let questions being settled finish.
+  shutdownGraceMs: num(process.env.SHUTDOWN_GRACE_MS, 25_000),
+
   minConfidence: num(process.env.MIN_CONFIDENCE, 0.6),
 
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
@@ -76,8 +79,10 @@ export const config = Object.freeze({
   demoOnly: process.env.DEMO_ONLY === 'true',
 
   // 'json' for real deployments (log aggregators parse JSON lines
-  // directly); anything else pretty-prints for local dev readability.
-  logFormat: process.env.LOG_FORMAT || 'pretty',
+  // directly); anything else pretty-prints for local dev readability. Pretty
+  // runs in a worker thread that can keep a finished process from exiting,
+  // so production and the test script use json.
+  logFormat: process.env.LOG_FORMAT || (process.env.NODE_ENV === 'production' ? 'json' : 'pretty'),
   logLevel: process.env.LOG_LEVEL || 'info',
 
   maxQuestionLength: num(process.env.MAX_QUESTION_LENGTH, 2000),

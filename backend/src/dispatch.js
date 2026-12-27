@@ -332,6 +332,7 @@ export function getSmoothedOnlineWorkerCount() {
  * result is trustworthy enough to fast-path.
  */
 export function dispatchAndCollect(questionId, questionText, { quorumSize, timeoutMs, category, preferEstablished } = {}) {
+  if (draining) return Promise.resolve([]); // nobody left to ask: settle (refund) right away
   const qid = questionId.toString();
   return new Promise((resolvePromise) => {
     const state = { submissions: new Map(), quorumSize, finished: false, invited: null, payload: null, deadline: Date.now() + timeoutMs };
@@ -359,6 +360,26 @@ export function dispatchAndCollect(questionId, questionText, { quorumSize, timeo
       jobLogger(questionId).error({ err }, 'broadcast failed');
     });
   });
+}
+
+let draining = false;
+
+/**
+ * For shutdown: closes every open question with the answers it has, so each
+ * is paid out or refunded now instead of being stranded in escrow, and hangs
+ * up on every worker (their app reconnects to the next process).
+ */
+export function drainDispatch() {
+  draining = true;
+  for (const state of [...collectors.values()]) state.finish();
+  for (const [workerId, { res }] of [...workers]) {
+    unregisterWorker(workerId, res);
+    try {
+      res.end();
+    } catch {
+      // already gone
+    }
+  }
 }
 
 async function annotateEstablished(submissions) {

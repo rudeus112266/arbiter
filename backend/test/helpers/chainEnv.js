@@ -16,4 +16,4 @@ set('HORIZON_URL', 'http://127.0.0.1:9');
 set('SOROBAN_RPC_URL', 'http://127.0.0.1:9');
 set('ANTHROPIC_API_KEY', '');
 set('REDIS_URL', '');
-set('SETTLEMENT_RECHECK_MS', '5');
+set('SETTLEMENT_RECHECK_MS', process.env.FAKE_RECHECK_MS || '5');

@@ -11,6 +11,7 @@ import {
   registerWorker,
   unregisterWorker,
   resendOpenQuestions,
+  drainDispatch,
   submitAnswer,
   getReputation,
 } from './dispatch.js';
@@ -56,6 +57,8 @@ import {
   settleReservation,
 } from './billing.js';
 import { logger, httpLogger } from './logger.js';
+import { trackWork, whenIdle, inflightCount } from './inflight.js';
+import { reviewConfig } from './startupCheck.js';
 import { securityHeaders } from './securityHeaders.js';
 import { forwardAsyncErrors, requireStellarAddress, notFoundHandler, errorHandler } from './httpSafety.js';
 
@@ -73,6 +76,14 @@ app.use(httpLogger);
 app.disable('x-powered-by');
 const chainOrigins = [config.horizonUrl, config.sorobanRpcUrl].map((url) => new URL(url).origin);
 app.use(securityHeaders(() => [...chainOrigins, ...anchorOrigins()]));
+
+// Set once by shutdown(). A request arriving on a still-open connection is
+// sent to the next process rather than started here.
+let stoppingSince = 0;
+app.use((req, res, next) => {
+  if (!stoppingSince) return next();
+  res.set('Connection', 'close').status(503).json({ error: 'restarting — try again in a few seconds' });
+});
 
 // Wide open ('*') by default for local dev; set ALLOWED_ORIGINS to a
 // comma-separated list to lock this down for a real deployment. Wide-open
@@ -541,7 +552,7 @@ app.post('/sponsor/pay', rateLimited('sponsor', byIp), async (req, res) => {
     const result = await feeBumpSubmitPayment(xdr, payerAddress, questionId, pending.priceStroops);
     // Not awaited: the question gets answered even if this browser never
     // comes back to say it paid.
-    fulfillAfterPayment(questionId);
+    trackWork(fulfillAfterPayment(questionId));
     res.json(result);
   } catch (err) {
     // Deliberately 400, not 500 — a rejected fee-bump is almost always the
@@ -839,15 +850,62 @@ app.use(errorHandler);
 
 const paymentsConfigured = !config.demoOnly && Boolean(config.platformSecret && config.contractId);
 
-app.listen(config.port, () => {
+const review = reviewConfig(config);
+if (review.fatal.length > 0) {
+  // console, not the logger: its pretty-printing thread wouldn't get to
+  // flush before the exit.
+  for (const reason of review.fatal) console.error(`[startup] refusing to start: ${reason}`);
+  process.exit(1);
+}
+
+let stopRecovery = async () => {};
+
+const server = app.listen(config.port, () => {
   logger.info(
     { port: config.port, contractId: config.contractId || null, network: config.networkPassphrase, allowedOrigins: config.allowedOrigins },
     `Arbiter backend listening on :${config.port}`,
   );
+  for (const problem of review.problems) logger.warn(`config: ${problem}`);
+  if (review.off.length > 0) logger.info({ off: review.off }, `features off: ${review.off.join('; ')}`);
+
   // Warms the cache: the content security policy lists the anchor's hosts.
   getAnchorConfig().catch((err) => logger.warn({ err }, 'could not read the anchor\'s stellar.toml yet'));
   if (paymentsConfigured) {
-    startRecovery();
+    stopRecovery = startRecovery();
     checkContractInterface(); // reports to the log; never holds up startup
   }
 });
+
+/**
+ * A deploy or restart must not strand anyone's money: stop taking requests,
+ * settle every open question with the answers it already has, then exit.
+ * Bounded, because the host will kill us anyway; whatever is left is picked
+ * up by recovery.js (with Redis) or the contract's refund_timeout().
+ */
+async function shutdown(signal) {
+  if (stoppingSince) {
+    // Asked again: now means now. (npm passes one Ctrl-C on twice at once.)
+    if (Date.now() - stoppingSince > 1_000) process.exit(1);
+    return;
+  }
+  stoppingSince = Date.now();
+  logger.info({ signal, inflight: inflightCount() }, 'shutting down');
+
+  const closed = new Promise((resolve) => server.close(resolve));
+  const recoveryDone = stopRecovery();
+  drainDispatch();
+  // close() only waits for keep-alive connections; it doesn't end them.
+  const hangUp = setInterval(() => server.closeIdleConnections(), 100);
+
+  const finished = await Promise.race([
+    Promise.all([closed.then(whenIdle), recoveryDone]).then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), config.shutdownGraceMs)),
+  ]);
+  clearInterval(hangUp);
+  if (finished) logger.info('shutdown complete');
+  else logger.error({ inflight: inflightCount() }, 'shutdown timed out with work unfinished');
+  logger.flush?.();
+  setTimeout(() => process.exit(finished ? 0 : 1), 50); // lets the log line out
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

@@ -9,6 +9,7 @@ import { recordPayerQuestion } from './payerIndex.js';
 import { notifyWorker } from './push.js';
 import { jobLogger } from './logger.js';
 import { store } from './store.js';
+import { trackWork } from './inflight.js';
 import { config } from './config.js';
 
 const IDEMPOTENCY_PREFIX = 'idempotency:';
@@ -143,17 +144,19 @@ export async function startFulfillment(questionId, pending, tier, payerAddress) 
 
   if (payerAddress) await recordPayerQuestion(payerAddress, questionId);
 
-  fulfillOracleCall(questionId, pending, tier)
-    .catch(async (err) => {
-      // fulfillOracleCall is written to always settle the escrow before
-      // returning; this catch is a last-resort net so a bug there can't
-      // leave the job record stuck in 'awaiting_workers' forever. What it
-      // reports still comes from the chain, not from a guess.
-      jobLogger(questionId).error({ err }, 'fulfillment crashed unexpectedly');
-      const status = await readSettledStatus(questionId);
-      await updateJob(questionId, { status: 'settled', reason: 'internal error while settling this question', ...outcomeFor(status) });
-    })
-    .catch((err) => jobLogger(questionId).error({ err }, 'could not record the outcome of a crashed fulfillment'));
+  trackWork(
+    fulfillOracleCall(questionId, pending, tier)
+      .catch(async (err) => {
+        // fulfillOracleCall is written to always settle the escrow before
+        // returning; this catch is a last-resort net so a bug there can't
+        // leave the job record stuck in 'awaiting_workers' forever. What it
+        // reports still comes from the chain, not from a guess.
+        jobLogger(questionId).error({ err }, 'fulfillment crashed unexpectedly');
+        const status = await readSettledStatus(questionId);
+        await updateJob(questionId, { status: 'settled', reason: 'internal error while settling this question', ...outcomeFor(status) });
+      })
+      .catch((err) => jobLogger(questionId).error({ err }, 'could not record the outcome of a crashed fulfillment')),
+  );
 
   return { jobId: questionId };
 }
