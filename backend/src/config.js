@@ -126,6 +126,12 @@ export const config = Object.freeze({
       max: num(process.env.ANSWER_RATE_LIMIT_MAX, 60),
       windowMs: num(process.env.ANSWER_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+    // Routes anyone can call that read the chain through our RPC provider,
+    // which settlements depend on too.
+    read: Object.freeze({
+      max: num(process.env.READ_RATE_LIMIT_MAX, 120),
+      windowMs: num(process.env.READ_RATE_LIMIT_WINDOW_MS, 60_000),
+    }),
     // Sandbox mode is free (no real payment), so it needs its own — more
     // generous, but still real — limit rather than sharing the paid-flow
     // 'oracle' bucket, and rather than being unlimited.

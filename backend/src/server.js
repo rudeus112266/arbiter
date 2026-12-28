@@ -169,7 +169,7 @@ app.get('/config', (req, res) => {
 // backend's own record (stated plainly, not independently verifiable);
 // stake is read live from the contract, so at least that part of every row
 // is checkable by anyone without trusting this API at all.
-app.get('/leaderboard', async (req, res) => {
+app.get('/leaderboard', rateLimited('read', byIp), async (req, res) => {
   try {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
     const leaderboard = await getLeaderboard(limit);
@@ -395,7 +395,7 @@ app.post('/payers/:address/session', rateLimited('push', byIp), requireStellarAd
   res.json(session);
 });
 
-app.get('/payers/:address/balance', requireStellarAddress, async (req, res) => {
+app.get('/payers/:address/balance', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   if (verifySessionToken(req.query.token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
   }
@@ -601,7 +601,7 @@ app.post('/sponsor/withdraw', rateLimited('sponsor', byIp), async (req, res) => 
 // Worker on-chain balances — accrued earnings and staked bond.
 // ---------------------------------------------------------------------
 
-app.get('/workers/:address/owed', requireStellarAddress, async (req, res) => {
+app.get('/workers/:address/owed', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   try {
     const owedStroops = await getOwedOnChain(req.params.address);
     res.json({ owedStroops: owedStroops.toString(), owed: stroopsToUsdc(owedStroops) });
@@ -611,7 +611,7 @@ app.get('/workers/:address/owed', requireStellarAddress, async (req, res) => {
   }
 });
 
-app.get('/workers/:address/stake', requireStellarAddress, async (req, res) => {
+app.get('/workers/:address/stake', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   try {
     const stakeStroops = await getStakeOnChain(req.params.address);
     res.json({ stakeStroops: stakeStroops.toString(), stake: stroopsToUsdc(stakeStroops) });
