@@ -749,6 +749,7 @@ app.post('/app/answer', rateLimited('answer', byIp), (req, res) => {
   if (!questionId || !workerId || typeof answer !== 'string') {
     return res.status(400).json({ error: 'questionId, workerId, and answer are required' });
   }
+  if (answer.trim() === '') return res.status(400).json({ error: 'answer must not be blank' });
   if (answer.length > config.maxAnswerLength) {
     return res.status(400).json({ error: `answer must be at most ${config.maxAnswerLength} characters` });
   }

@@ -2,13 +2,24 @@ import Anthropic from '@anthropic-ai/sdk';
 import { config } from './config.js';
 import { logger } from './logger.js';
 
+/** Drops what doesn't change an answer's meaning (case, spacing, most
+ * punctuation) and nothing that does: 1.5 is not 15, -5 is not 5, 3/4 is not
+ * 34, and answers made only of symbols are compared as written. */
 function normalize(text) {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, '')
+  const raw = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const words = raw
+    .replace(/\u2212/g, '-')
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '') // 1,000
+    .replace(/[^\p{L}\p{N}\s]/gu, (ch, i, all) => {
+      const before = all[i - 1] ?? ' ';
+      const after = all.slice(i + 1);
+      if (/\d/.test(before) && /^\d/.test(after)) return ch; // 1.5, 3/4, 10:30
+      const startsNumber = !/[\p{L}\p{N}]/u.test(before) && /^[$€£]?\.?\d/.test(after);
+      return startsNumber && '-.<>≤≥'.includes(ch) ? ch : '';
+    })
     .replace(/\s+/g, ' ')
     .trim();
+  return words || raw;
 }
 
 export function exactMatchVote(submissions) {
