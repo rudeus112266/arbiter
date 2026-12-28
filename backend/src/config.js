@@ -52,6 +52,9 @@ export const config = Object.freeze({
   // The most network fee paid for one relayed call (sponsor.js). 1 XLM.
   maxRelayFeeStroops: num(process.env.MAX_RELAY_FEE_STROOPS, 10_000_000),
 
+  // Sponsored wallet setups per UTC day (sponsor.js); each locks up to 1.5 XLM.
+  onboardDailyMax: num(process.env.ONBOARD_DAILY_MAX, 200),
+
   minConfidence: num(process.env.MIN_CONFIDENCE, 0.6),
 
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
