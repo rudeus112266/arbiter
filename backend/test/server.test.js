@@ -30,12 +30,13 @@ function startServer(extraEnv) {
       buf += chunk.toString();
       if (buf.includes('listening on')) {
         child.stdout.off('data', onData);
+        clearTimeout(startTimer); // or it kills a healthy server 10s in
         resolve();
       }
     };
     child.stdout.on('data', onData);
     child.on('exit', (code) => fail(new Error(`server exited early with code ${code}`)));
-    setTimeout(() => fail(new Error('server did not start in time')), 10_000);
+    const startTimer = setTimeout(() => fail(new Error('server did not start in time')), 10_000);
   });
 
   return { child, port, ready };
