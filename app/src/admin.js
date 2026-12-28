@@ -195,7 +195,7 @@ function renderBlockchain() {
   const panel = document.getElementById('blockchain-panel');
   panel.innerHTML = `
     <p class="muted small">Static config this backend was started with — not a live query.</p>
-    <p>Backend: <span class="muted small">${BACKEND_URL}</span></p>
+    <p>Backend: <span class="muted small">${BACKEND_URL || window.location.origin}</span></p>
   `;
 }
 
