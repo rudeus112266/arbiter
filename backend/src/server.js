@@ -13,6 +13,7 @@ import {
   submitAnswer,
   getReputation,
 } from './dispatch.js';
+import { isDemoRoute } from './demoOnly.js';
 import { getStats } from './stats.js';
 import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription } from './push.js';
 import { getPayerQuestionIds, summarizePayerQuestions } from './payerIndex.js';
@@ -67,6 +68,14 @@ app.use(httpLogger);
 // flooding possible in the first place, so this is paired with the rate
 // limiting below, not a substitute for it.
 app.use(cors(config.allowedOrigins.includes('*') ? { origin: '*' } : { origin: config.allowedOrigins }));
+
+// Keyless public demo: without a contract, POST /oracle would still hand out
+// payment instructions, so only the free sandbox's routes are reachable.
+if (config.demoOnly) {
+  app.use((req, res, next) => (
+    isDemoRoute(req.method, req.path) ? next() : res.status(503).json({ error: 'demo only: no payments or wallets on this server' })
+  ));
+}
 
 // Stripe webhook signature verification needs the RAW request body, and
 // Express only hands raw bytes to whichever parser claims a request first
@@ -745,6 +754,9 @@ app.post('/anchor/report', rateLimited('push', byIp), async (req, res) => {
 app.use(express.static(path.join(__dirname, '../../app/dist')));
 
 app.listen(config.port, () => {
+  if (config.demoOnly && !process.env.TRUST_PROXY) {
+    logger.warn('DEMO_ONLY: assuming one reverse proxy. If this port is directly reachable, set TRUST_PROXY=0 or clients can dodge the rate limit');
+  }
   logger.info(
     { port: config.port, contractId: config.contractId || null, network: config.networkPassphrase, allowedOrigins: config.allowedOrigins },
     `Arbiter backend listening on :${config.port}`,

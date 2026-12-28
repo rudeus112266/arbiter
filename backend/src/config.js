@@ -66,7 +66,12 @@ export const config = Object.freeze({
   // 1). Unset = 0 = trust none. Without it, every visitor behind the proxy
   // has the proxy's IP and they all share one rate-limit bucket. Never set
   // it higher than the real hop count: X-Forwarded-For is client-supplied.
-  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  // The keyless demo is meant to sit behind one hosting proxy, so it defaults
+  // to 1; an explicit TRUST_PROXY (including 0) always wins.
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY || (parseDemoOnly(process.env.DEMO_ONLY) ? '1' : '')),
+
+  // Serve only the free sandbox routes (see demoOnly.js).
+  demoOnly: parseDemoOnly(process.env.DEMO_ONLY),
 
   // 'json' for real deployments (log aggregators parse JSON lines
   // directly); anything else pretty-prints for local dev readability.
@@ -193,4 +198,13 @@ export function parseTrustProxy(raw) {
     throw new Error(`TRUST_PROXY must be a whole number of proxy hops (0-5), got "${raw}"`);
   }
   return n;
+}
+
+// Refuses anything ambiguous: reading a typo as "off" would start the full
+// payment server where the operator asked for the demo.
+export function parseDemoOnly(raw) {
+  const v = String(raw ?? '').trim().toLowerCase();
+  if (v === 'true' || v === '1') return true;
+  if (v === '' || v === 'false' || v === '0') return false;
+  throw new Error(`DEMO_ONLY must be true or false, got "${raw}"`);
 }
