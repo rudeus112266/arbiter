@@ -17,7 +17,7 @@ import {
 } from './dispatch.js';
 import { isDemoRoute } from './demoOnly.js';
 import { getStats } from './stats.js';
-import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription } from './push.js';
+import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription, cleanSubscription } from './push.js';
 import { getPayerQuestionIds, summarizePayerQuestions } from './payerIndex.js';
 import { requiresAuth, buildChallengeXdr, verifyChallengeAndIssueSession, verifySessionToken } from './workerAuth.js';
 import {
@@ -652,10 +652,12 @@ app.post('/workers/:address/push-subscribe', rateLimited('push', byIp), async (r
   if (requiresAuth(req.params.address) && verifySessionToken(token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
-  if (!subscription || typeof subscription !== 'object' || !subscription.endpoint) {
+  const cleaned = cleanSubscription(subscription);
+  if (!cleaned) {
     return res.status(400).json({ error: 'a valid PushSubscription object is required' });
   }
-  await saveSubscription(req.params.address, subscription, Array.isArray(categories) ? categories : []);
+  const names = (Array.isArray(categories) ? categories : []).filter((c) => typeof c === 'string' && c.length <= 100).slice(0, 20);
+  await saveSubscription(req.params.address, cleaned, names);
   res.json({ ok: true });
 });
 

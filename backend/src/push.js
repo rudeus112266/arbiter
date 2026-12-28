@@ -47,6 +47,25 @@ function normalizeCategories(categories = []) {
   return new Set(categories.map((c) => String(c).trim().toLowerCase()).filter(Boolean));
 }
 
+const isShortText = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
+
+/** The subscription reduced to what a push needs, or null if it isn't a
+ * browser push service's: a public https host name on the default port. This
+ * server connects to whatever address is stored here. */
+export function cleanSubscription(subscription) {
+  const { endpoint, keys } = subscription ?? {};
+  if (!isShortText(endpoint, 2048) || !isShortText(keys?.p256dh, 256) || !isShortText(keys?.auth, 256)) return null;
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return null;
+  }
+  const publicName = /^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(url.hostname) && !/\.(internal|local|localhost|lan|home|corp|test)$/.test(url.hostname);
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || !publicName) return null;
+  return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+}
+
 export async function saveSubscription(workerId, subscription, categories = []) {
   await store.set(SUB_PREFIX + workerId, { subscription, categories });
   subscribedWorkers.set(workerId, normalizeCategories(categories));
@@ -84,7 +103,7 @@ export async function notifyWorker(workerId, payload) {
   if (!record) return false;
 
   try {
-    await webpush.sendNotification(record.subscription, JSON.stringify(payload));
+    await webpush.sendNotification(record.subscription, JSON.stringify(payload), { timeout: 10_000 });
     return true;
   } catch (err) {
     if (err.statusCode === 404 || err.statusCode === 410) {
