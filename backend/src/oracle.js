@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { nextQuestionId, stashQuestion, getStashedQuestion, dropStashedQuestion } from './pendingQuestions.js';
 import { createJob, updateJob, getJob, claimJob } from './jobs.js';
 import { dispatchAndCollect, recordOutcome, getSmoothedOnlineWorkerCount } from './dispatch.js';
@@ -73,7 +74,9 @@ export async function issueChallenge(questionText, tierKey, category) {
 export async function issueChallengeIdempotent(questionText, tierKey, category, idempotencyKey) {
   if (!idempotencyKey) return issueChallenge(questionText, tierKey, category);
 
-  const cacheKey = IDEMPOTENCY_PREFIX + idempotencyKey;
+  // The request is part of the key: a reused key must never return the quote
+  // for a different question.
+  const cacheKey = IDEMPOTENCY_PREFIX + createHash('sha256').update(JSON.stringify([idempotencyKey, questionText, tierKey, category])).digest('hex');
   const cached = await store.get(cacheKey);
   if (cached) return cached;
 
