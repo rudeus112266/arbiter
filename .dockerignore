@@ -1,0 +1,18 @@
+# Never send secrets or local state into the build context.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/.npmrc
+**/node_modules
+**/dist
+contracts/
+demo-agent/
+landing/
+e2e/
+docs/
+.git
+.github
+**/*.log
+**/.DS_Store
