@@ -245,6 +245,11 @@ async function relayFeeBump(signedInnerXdr, label, functionName, args) {
 
   const admin = getAdminKeypair();
   const feeBumpTx = TransactionBuilder.buildFeeBumpTransaction(admin, BASE_FEE, innerTx, config.networkPassphrase);
+  // The fee includes whatever resource fee the inner transaction declares,
+  // which its author chose, so it is bounded before the platform signs.
+  if (BigInt(feeBumpTx.fee) > BigInt(config.maxRelayFeeStroops)) {
+    throw new Error(`${label}: the network fee is above the ${config.maxRelayFeeStroops} stroops this server will pay`);
+  }
   feeBumpTx.sign(admin);
 
   const res = await withRetry(() => getHorizon().submitTransaction(feeBumpTx), {

@@ -49,6 +49,9 @@ export const config = Object.freeze({
   // On SIGTERM, how long to let questions being settled finish.
   shutdownGraceMs: num(process.env.SHUTDOWN_GRACE_MS, 25_000),
 
+  // The most network fee paid for one relayed call (sponsor.js). 1 XLM.
+  maxRelayFeeStroops: num(process.env.MAX_RELAY_FEE_STROOPS, 10_000_000),
+
   minConfidence: num(process.env.MIN_CONFIDENCE, 0.6),
 
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
