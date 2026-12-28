@@ -79,3 +79,11 @@ test('the real http logger never writes a query-string token', async () => {
     server.close();
   }
 });
+
+test('secrets in the Referer header are scrubbed without touching the live request headers', () => {
+  const headers = { referer: 'https://x.test/?session_id=cs_test_1&claim=deadbeef', host: 'x.test' };
+  const out = scrubReq({ url: '/health', headers });
+  assert.ok(!out.headers.referer.includes('deadbeef') && !out.headers.referer.includes('cs_test_1'));
+  assert.equal(out.headers.host, 'x.test');
+  assert.ok(headers.referer.includes('deadbeef'));
+});

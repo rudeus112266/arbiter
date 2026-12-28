@@ -2,9 +2,10 @@
  * Free sandbox ask: no wallet, no payment. POST /oracle/sandbox, then poll
  * the job until it settles. fetchFn/sleepFn are injectable for tests.
  * Resolves to { outcome, answer, confidence, reason }; throws on API errors
- * or if the job hasn't settled within maxPolls.
+ * or if the job hasn't settled within maxPolls (~60s by default: the backend
+ * may retry a slow draft for ~45s before falling back).
  */
-export async function askSandbox(question, { base = '', fetchFn = fetch, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)), onProgress = () => {}, maxPolls = 60, pollMs = 500 } = {}) {
+export async function askSandbox(question, { base = '', fetchFn = fetch, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)), onProgress = () => {}, maxPolls = 120, pollMs = 500 } = {}) {
   const q = String(question || '').trim();
   if (!q) throw new Error('type a question first');
 

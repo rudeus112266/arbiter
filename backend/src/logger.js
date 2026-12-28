@@ -55,6 +55,8 @@ export function scrubReq(req) {
     for (const name of Object.keys(query)) if (SECRET_QUERY_PARAMS.has(name.toLowerCase())) query[name] = '[redacted]';
     req.query = query;
   }
+  // Browsers repeat the page URL here. Copy: these are the live headers.
+  if (req.headers?.referer) req.headers = { ...req.headers, referer: scrubUrl(req.headers.referer) };
   return req;
 }
 

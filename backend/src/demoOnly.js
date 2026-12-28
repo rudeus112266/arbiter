@@ -5,5 +5,6 @@ const DEMO_ROUTES = [
 ];
 
 export function isDemoRoute(method, path) {
-  return DEMO_ROUTES.some(([m, re]) => m === method && re.test(path));
+  const verb = method === 'HEAD' ? 'GET' : method; // uptime monitors probe with HEAD
+  return DEMO_ROUTES.some(([m, re]) => m === verb && re.test(path));
 }

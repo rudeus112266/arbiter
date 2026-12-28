@@ -101,7 +101,6 @@ app.use('/welcome', express.static(path.join(__dirname, '../../landing'), { dotf
 // Keyless public demo: without a contract, POST /oracle would still hand out
 // payment instructions, so only the free sandbox's routes are reachable.
 if (config.demoOnly) {
-  app.set('trust proxy', 1); // behind one hosting proxy; otherwise every visitor shares one rate limit
   app.use((req, res, next) => (
     isDemoRoute(req.method, req.path) ? next() : res.status(503).json({ error: 'demo only: no payments or wallets on this server' })
   ));
@@ -861,6 +860,9 @@ if (review.fatal.length > 0) {
 let stopRecovery = async () => {};
 
 const server = app.listen(config.port, () => {
+  if (config.demoOnly && !process.env.TRUST_PROXY) {
+    logger.warn('DEMO_ONLY: assuming one reverse proxy. If this port is directly reachable, set TRUST_PROXY=0 or clients can dodge the rate limit');
+  }
   logger.info(
     { port: config.port, contractId: config.contractId || null, network: config.networkPassphrase, allowedOrigins: config.allowedOrigins },
     `Arbiter backend listening on :${config.port}`,

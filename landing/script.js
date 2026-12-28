@@ -133,7 +133,7 @@
      result is labelled with what actually produced it.
   ------------------------------------------------------------------- */
   const REQUEST_TIMEOUT_MS = 10_000;
-  const RESULT_TIMEOUT_MS = 30_000;
+  const RESULT_TIMEOUT_MS = 60_000; // the backend may retry a slow AI draft for ~45s
   const POLL_INTERVAL_MS = 400;
 
   const MESSAGES = {
