@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { Keypair, Transaction } from '@stellar/stellar-sdk';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-let nextPort = 4100 + Math.floor(Math.random() * 500); // avoid clashing with a locally-running dev server
+// Avoids a locally-running dev server, and 4190, which fetch() refuses as a "bad port".
+let nextPort = 4200 + Math.floor(Math.random() * 400);
 
 function startServer(extraEnv) {
   const port = nextPort++;
