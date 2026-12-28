@@ -40,7 +40,7 @@ import { askMetered, getMeteredBalance, depositInstructions } from './metered.js
 import { getLeaderboard } from './leaderboard.js';
 import { stroopsToUsdc, resolveTier, listTiersForClient, MAX_SURGE_MULTIPLIER } from './pricing.js';
 import { isLlmConfigured } from './reconcile.js';
-import { checkRateLimit } from './rateLimit.js';
+import { checkRateLimit, clientKey } from './rateLimit.js';
 import { issueSandboxChallenge, startSandboxFulfillment } from './sandbox.js';
 import { requireAdmin } from './adminAuth.js';
 import { listTransactions, listWorkers, listPayers, getTreasury, getFeeRevenue, listAnchorPayouts, listAnchorKyc } from './admin.js';
@@ -138,7 +138,7 @@ function rateLimited(bucket, keyFn) {
     next();
   };
 }
-const byIp = (req) => req.ip;
+const byIp = (req) => clientKey(req.ip);
 
 app.get('/health', (req, res) => {
   res.json({ ok: true, onlineWorkers: onlineWorkerCount(), contractId: config.contractId });
@@ -705,7 +705,7 @@ app.get('/app/events', async (req, res) => {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
 
-  const allowed = await checkConnectionRateLimit(req.ip);
+  const allowed = await checkConnectionRateLimit(clientKey(req.ip));
   if (!allowed) {
     return res.status(429).json({ error: 'too many worker connections from this address, try again shortly' });
   }
