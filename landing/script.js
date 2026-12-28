@@ -183,7 +183,8 @@
         const { statusUrl } = await res.json();
 
         let job = null;
-        for (let i = 0; i < 30; i += 1) {
+        // ~60s: the backend may retry a slow draft for ~45s before falling back.
+        for (let i = 0; i < 200; i += 1) {
           const pollRes = await fetch(`${API_BASE}${statusUrl}`);
           job = await pollRes.json();
           if (job.status === "settled") break;
