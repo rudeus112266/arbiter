@@ -75,6 +75,7 @@ export default async function globalSetup() {
         SESSION_SECRET: 'e2e-only-session-secret-not-used-anywhere-else',
         HORIZON_URL: UNREACHABLE,
         SOROBAN_RPC_URL: UNREACHABLE,
+        CASELAW_BASE_URL: UNREACHABLE,
         // Every test shares one IP.
         SANDBOX_RATE_LIMIT_MAX: '1000',
         PUSH_RATE_LIMIT_MAX: '1000',

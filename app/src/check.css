@@ -1,0 +1,29 @@
+.check { max-width: 720px; padding-top: 3rem; }
+.check .brand { margin: 0 0 1.5rem; font-weight: 600; color: var(--muted); }
+.check h1 { font-size: clamp(2.1rem, 7vw, 3.4rem); line-height: 1.05; letter-spacing: -0.035em; text-wrap: balance; }
+.check .lede { font-size: 1.15rem; line-height: 1.5; color: var(--muted); margin: 1rem 0 1.75rem; }
+.check textarea { width: 100%; font: inherit; font-size: 1.05rem; line-height: 1.5; padding: 1rem; border-radius: 14px; border: 1px solid var(--field); background: var(--panel); color: var(--fg); resize: vertical; }
+.check .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+.check .actions button { min-height: 48px; padding: 0 1.4rem; font-size: 1.05rem; }
+.check .status { min-height: 1.5em; scroll-margin-top: 1rem; }
+.check footer { margin-top: 3rem; border-top: 1px solid var(--border); padding-top: 1rem; line-height: 1.5; }
+
+.claim { background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 1.5rem; margin-top: 1.25rem; overflow-wrap: anywhere; animation: rise 0.5s calc(var(--i, 0) * 0.18s) both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.claim .verdict { margin: 0 0 1.1rem; font-size: 1.7rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
+.claim .amount { font-size: 3.6rem; letter-spacing: -0.05em; line-height: 1; }
+.claim.backed .verdict { color: var(--good); }
+.claim.broken .verdict { color: var(--bad); }
+.claim.declined .verdict { color: var(--warn); }
+.claim h2 { margin: 0; font-size: 1.15rem; }
+.claim .cite { margin: 0.15rem 0 0; }
+.claim .headline { margin: 0.8rem 0 0; }
+.claim .note { margin: 0.8rem 0 0.4rem; }
+.claim blockquote { margin: 0; padding: 0.2rem 0 0.2rem 1rem; border-left: 3px solid var(--border); font-family: Georgia, 'Times New Roman', serif; line-height: 1.6; color: var(--muted); }
+.claim mark { color: var(--fg); background: color-mix(in srgb, currentColor 14%, transparent); border-radius: 3px; padding: 0.1em 0; }
+.claim .checks { list-style: none; margin: 1rem 0 0; padding: 0; color: var(--muted); line-height: 1.7; }
+.claim .checks li::before { content: '✓ '; color: var(--good); }
+.claim .checks li.no::before { content: '✕ '; color: var(--bad); }
+.claim .source { display: inline-block; padding: 13px 0 0; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .claim { animation: none; } }

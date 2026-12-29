@@ -139,6 +139,10 @@ export const config = Object.freeze({
       max: num(process.env.SANDBOX_RATE_LIMIT_MAX, 30),
       windowMs: num(process.env.SANDBOX_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+    claims: Object.freeze({
+      max: num(process.env.CLAIMS_RATE_LIMIT_MAX, 20),
+      windowMs: num(process.env.CLAIMS_RATE_LIMIT_WINDOW_MS, 60_000),
+    }),
     push: Object.freeze({
       max: num(process.env.PUSH_RATE_LIMIT_MAX, 10),
       windowMs: num(process.env.PUSH_RATE_LIMIT_WINDOW_MS, 60_000),
@@ -160,6 +164,9 @@ export const config = Object.freeze({
     amountStroops: parseFaucetAmount(process.env.FAUCET_AMOUNT_USDC),
     dailyMax: num(process.env.FAUCET_DAILY_MAX, 200),
   }),
+
+  // Published US court opinions (caselaw.js).
+  caselaw: Object.freeze({ baseUrl: process.env.CASELAW_BASE_URL || 'https://static.case.law' }),
 
   vapid: Object.freeze({
     publicKey: process.env.VAPID_PUBLIC_KEY || '',
