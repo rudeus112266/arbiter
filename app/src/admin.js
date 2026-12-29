@@ -1,5 +1,7 @@
 import './pwa.js';
 import { BACKEND_URL } from './backendUrl.js';
+import { errorFromResponse, messageOf } from './errors.js';
+import { sentence, setStatus } from './ui.js';
 const TOKEN_KEY = 'arbiter-admin-token';
 
 function truncateAddress(id) {
@@ -55,7 +57,7 @@ async function fetchAdmin(path) {
     showLogin('That token was rejected — try again.');
     throw new Error('unauthorized');
   }
-  if (!res.ok) throw new Error(`backend returned ${res.status}`);
+  if (!res.ok) throw await errorFromResponse(res, 'the server returned an error');
   return res.json();
 }
 
@@ -296,6 +298,8 @@ const VIEWS = {
 };
 
 async function selectView(name) {
+  const status = document.getElementById('admin-view-status');
+  setStatus(status, '');
   document.querySelectorAll('.admin-nav-link[data-view]').forEach((el) => el.classList.toggle('active', el.dataset.view === name));
   document.querySelectorAll('.admin-view').forEach((el) => el.classList.toggle('active', el.id === `view-${name}`));
 
@@ -304,8 +308,12 @@ async function selectView(name) {
     try {
       await VIEWS[name]();
     } catch (err) {
-      if (err.message !== 'unauthorized') console.error(`failed to load ${name}:`, err);
       loaded.delete(name);
+      // An empty view would read as "no fees, no workers", so replace it.
+      const view = document.getElementById(`view-${name}`);
+      if (err.message === 'unauthorized' || !view.classList.contains('active')) return;
+      view.classList.remove('active');
+      setStatus(status, sentence(`could not load ${view.querySelector('h2').textContent}: ${messageOf(err)}`), 'error');
     }
   }
 }
