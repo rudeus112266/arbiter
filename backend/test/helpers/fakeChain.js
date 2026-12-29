@@ -18,6 +18,7 @@ export const chain = {
   behave: {},
   readsFail: 0, // how many get_question reads to fail (Infinity = all)
   reads: 0,
+  others: new Map(), // further contracts (see fakeCover.js): id -> { apply(method, args, dryRun), view(method, args) }
   staleAccountReads: 0, // how many RPC account reads hit a server that is behind
   reset() {
     this.seq = 100n;
@@ -31,6 +32,7 @@ export const chain = {
     this.staleAccountReads = 0;
     results.clear();
     relayed.clear();
+    relayedInner.clear();
   },
   count(method) {
     return this.applied.filter(([m]) => m === method).length;
@@ -39,18 +41,25 @@ export const chain = {
 
 const results = new Map(); // hash -> 'SUCCESS' | 'FAILED'
 const relayed = new Set(); // hashes of relayed calls that landed
+const relayedInner = new Set(); // the calls themselves: each sequence number works once
 const hashOf = (tx) => tx.hash().toString('hex');
 
 function decodeInvocation(tx) {
   const call = tx.operations[0].func.invokeContract();
-  return { method: call.functionName().toString(), args: call.args().map(scValToNative) };
+  return { method: call.functionName().toString(), args: call.args().map(scValToNative), contract: Address.fromScAddress(call.contractAddress()).toString() };
 }
 
 function assertPending(id) {
   if (chain.questions.get(id)?.status !== 'Pending') throw new Error('HostError: Error(Contract, #6)');
 }
 
-function applyInvocation({ method, args }, { dryRun = false } = {}) {
+function applyInvocation({ method, args, contract }, { dryRun = false } = {}) {
+  const other = chain.others.get(contract);
+  if (other) {
+    other.apply(method, args, dryRun);
+    if (!dryRun) chain.applied.push([method, ...args]);
+    return;
+  }
   const id = String(method === 'submit' || method === 'charge' ? args[1] : args[0]);
   if (method === 'submit' || method === 'charge') {
     if (chain.questions.has(id)) throw new Error('HostError: Error(Contract, #4)');
@@ -105,7 +114,8 @@ rpcServer.getContractWasmByContractId = async () => {
 };
 rpcServer.pollTransaction = async (hash) => ({ status: results.get(hash) ?? 'NOT_FOUND' });
 rpcServer.simulateTransaction = async (tx) => {
-  const { method, args } = decodeInvocation(tx);
+  const { method, args, contract } = decodeInvocation(tx);
+  if (chain.others.has(contract)) return chain.others.get(contract).view(method, args);
   if (method !== 'get_question') return { result: { retval: nativeToScVal(0n, { type: 'i128' }) } };
   chain.reads += 1;
   if (chain.readsFail > 0) {
@@ -151,7 +161,13 @@ horizon.submitTransaction = async (tx) => {
   const behaviour = chain.behave[name]?.shift();
   if (behaviour === 'drop') throw horizonError(504);
   if (tx.innerTransaction) {
-    applyInvocation(decodeInvocation(inner)); // fee bumps don't use the platform's sequence
+    if (relayedInner.has(hashOf(inner))) throw horizonError(400, 'tx_bad_seq');
+    try {
+      applyInvocation(decodeInvocation(inner)); // fee bumps don't use the platform's sequence
+    } catch {
+      throw horizonError(400, 'tx_failed');
+    }
+    relayedInner.add(hashOf(inner));
     relayed.add(hashOf(tx));
     if (behaviour === 'late') throw horizonError(504);
     return { hash: hashOf(tx) };

@@ -60,6 +60,9 @@ import {
 import { logger, httpLogger } from './logger.js';
 import { trackWork, whenIdle, inflightCount } from './inflight.js';
 import { checkDraft, MAX_DRAFT } from './claims.js';
+import { registerCoverRoutes } from './coverRoutes.js';
+import { startCoverSweep } from './covers.js';
+import { checkCoverContract } from './coverChain.js';
 import { reviewConfig } from './startupCheck.js';
 import { securityHeaders } from './securityHeaders.js';
 import { forwardAsyncErrors, requireStellarAddress, notFoundHandler, errorHandler } from './httpSafety.js';
@@ -860,6 +863,9 @@ app.post('/anchor/report', rateLimited('push', byIp), async (req, res) => {
   }
 });
 
+// The payout behind a backed citation, and the people who hunt for wrong ones.
+registerCoverRoutes(app, { rateLimited, byIp });
+
 app.use(notFoundHandler);
 app.use(errorHandler);
 
@@ -874,6 +880,7 @@ if (review.fatal.length > 0) {
 }
 
 let stopRecovery = async () => {};
+let stopCoverSweep = async () => {};
 
 const server = app.listen(config.port, () => {
   if (config.demoOnly && !process.env.TRUST_PROXY) {
@@ -892,6 +899,8 @@ const server = app.listen(config.port, () => {
     stopRecovery = startRecovery();
     checkContractInterface(); // reports to the log; never holds up startup
   }
+  stopCoverSweep = startCoverSweep();
+  checkCoverContract();
 });
 
 /**
@@ -910,7 +919,7 @@ async function shutdown(signal) {
   logger.info({ signal, inflight: inflightCount() }, 'shutting down');
 
   const closed = new Promise((resolve) => server.close(resolve));
-  const recoveryDone = stopRecovery();
+  const recoveryDone = Promise.all([stopRecovery(), stopCoverSweep()]);
   drainDispatch();
   // close() only waits for keep-alive connections; it doesn't end them.
   const hangUp = setInterval(() => server.closeIdleConnections(), 100);

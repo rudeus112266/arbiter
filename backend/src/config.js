@@ -165,6 +165,13 @@ export const config = Object.freeze({
     dailyMax: num(process.env.FAUCET_DAILY_MAX, 200),
   }),
 
+  // The payout behind a backed citation (covers.js). Test money only: the
+  // server refuses to start with this on for any network but testnet.
+  cover: Object.freeze({
+    enabled: process.env.COVER_ENABLED === 'true',
+    contractId: process.env.COVER_CONTRACT_ID || '',
+  }),
+
   // Published US court opinions (caselaw.js).
   caselaw: Object.freeze({ baseUrl: process.env.CASELAW_BASE_URL || 'https://static.case.law' }),
 
