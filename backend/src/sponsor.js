@@ -273,11 +273,33 @@ async function relayFeeBump(signedInnerXdr, label, functionName, args) {
   }
   feeBumpTx.sign(admin);
 
-  const res = await withRetry(() => getHorizon().submitTransaction(feeBumpTx), {
-    ...HORIZON_RETRY_OPTS,
-    label: `horizon.submitTransaction(${label})`,
-  });
-  return { hash: res.hash };
+  try {
+    const res = await withRetry(() => getHorizon().submitTransaction(feeBumpTx), {
+      ...HORIZON_RETRY_OPTS,
+      timeoutMs: 20_000, // Horizon replies only once the transaction is in a ledger
+      label: `horizon.submitTransaction(${label})`,
+    });
+    return { hash: res.hash };
+  } catch (err) {
+    const status = horizonStatus(err);
+    if (status >= 400 && status < 500 && status !== 429) throw err; // refused
+    // No reply either way, but it may well have landed: ask the ledger.
+    const hash = feeBumpTx.hash().toString('hex');
+    if (await landedOnChain(hash)) return { hash };
+    throw Object.assign(new Error('the network did not confirm the transaction', { cause: err }), { unconfirmed: true });
+  }
+}
+
+async function landedOnChain(hash) {
+  for (let look = 0; look < 4; look += 1) {
+    if (look > 0) await new Promise((r) => setTimeout(r, config.settlementRecheckMs));
+    try {
+      return (await getHorizon().transactions().transaction(hash).call()).successful;
+    } catch {
+      // not in a ledger yet, or unreadable
+    }
+  }
+  return false;
 }
 
 /** Relays a payer's own submit(payer, questionId, amountStroops) call. */

@@ -38,7 +38,17 @@ export function vecOfAddresses(addresses) {
 
 // Four RPC round trips plus a ledger close (about 5 s). On testnet, 10 s was
 // not enough on a slow connection: a refund failed twice for no other reason.
-const ADMIN_TX_TIMEOUT_MS = 25_000;
+const ADMIN_TX_TIMEOUT_MS = 35_000;
+
+// The public RPC's servers aren't always in step: one that is behind can
+// answer that an account doesn't exist, or not know a question just paid
+// for. Reads made before anything is signed wait that out.
+const RPC_READ_RETRY = {
+  attempts: 5,
+  timeoutMs: 6_000,
+  baseDelayMs: 400,
+  isRetryable: (err) => !/HostError|Error\(Contract/.test(err?.message || ''),
+};
 
 /** Builds, prepares (simulates + assembles auth/footprint), signs as the
  * platform admin, submits, and polls a contract call. Used ONLY for
@@ -52,8 +62,8 @@ const ADMIN_TX_TIMEOUT_MS = 25_000;
  * *logical* call is also safe at the contract level: resolve()/refund()
  * both reject a non-Pending question, so a retry that lands after an
  * earlier attempt actually succeeded just fails harmlessly with
- * QuestionNotPending instead of double-settling anything. Bounded to 2
- * attempts / 25s each — this sits in the critical path of settling a
+ * QuestionNotPending instead of double-settling anything. Bounded to 3
+ * attempts / 35s each — this sits in the critical path of settling a
  * question, so it must fail fast enough to still hit the fail-closed
  * refund fallback promptly, not retry indefinitely.
  */
@@ -62,7 +72,7 @@ async function runInvokeAsAdmin(method, scValArgs) {
     async () => {
       const srv = getServer();
       const admin = getAdminKeypair();
-      const account = await srv.getAccount(admin.publicKey());
+      const account = await withRetry(() => srv.getAccount(admin.publicKey()), { ...RPC_READ_RETRY, label: 'rpc.getAccount' });
       const contract = new Contract(config.contractId);
 
       const tx = new TransactionBuilder(account, { fee: '1000000', networkPassphrase: config.networkPassphrase })
@@ -70,7 +80,7 @@ async function runInvokeAsAdmin(method, scValArgs) {
         .setTimeout(60)
         .build();
 
-      const prepared = await srv.prepareTransaction(tx);
+      const prepared = await withRetry(() => srv.prepareTransaction(tx), { ...RPC_READ_RETRY, label: `rpc.prepareTransaction(${method})` });
       prepared.sign(admin);
 
       const sendResult = await srv.sendTransaction(prepared);
@@ -84,7 +94,7 @@ async function runInvokeAsAdmin(method, scValArgs) {
       }
       return { hash: sendResult.hash, result: finalResult };
     },
-    { attempts: 2, timeoutMs: ADMIN_TX_TIMEOUT_MS, baseDelayMs: 300, label: `invokeAsAdmin(${method})` },
+    { attempts: 3, timeoutMs: ADMIN_TX_TIMEOUT_MS, baseDelayMs: 300, label: `invokeAsAdmin(${method})` },
   );
 }
 

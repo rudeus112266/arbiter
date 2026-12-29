@@ -31,3 +31,17 @@ test('a relayed call may not commit the platform to an unusually large fee', asy
   await assert.rejects(() => feeBumpSubmitPayment(xdr, payer, '7', '100'), /fee/);
   assert.equal(chain.calls.length, 0, 'nothing was submitted');
 });
+
+test('a relayed call that landed is a success even when every reply was lost', async () => {
+  const { xdr, payer } = signedSubmit('1000000');
+  chain.behave.submit = ['late', 'drop', 'drop'];
+  const { hash } = await feeBumpSubmitPayment(xdr, payer, '7', '100');
+  assert.match(hash, /^[0-9a-f]{64}$/);
+  assert.equal(chain.count('submit'), 1);
+});
+
+test('a relayed call nobody can confirm is reported as unconfirmed, not as refused', async () => {
+  const { xdr, payer } = signedSubmit('1000000');
+  chain.behave.submit = ['drop', 'drop', 'drop'];
+  await assert.rejects(() => feeBumpSubmitPayment(xdr, payer, '7', '100'), (err) => err.unconfirmed === true);
+});

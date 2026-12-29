@@ -18,6 +18,7 @@ export const chain = {
   behave: {},
   readsFail: 0, // how many get_question reads to fail (Infinity = all)
   reads: 0,
+  staleAccountReads: 0, // how many RPC account reads hit a server that is behind
   reset() {
     this.seq = 100n;
     this.questions.clear();
@@ -27,7 +28,9 @@ export const chain = {
     this.behave = {};
     this.readsFail = 0;
     this.reads = 0;
+    this.staleAccountReads = 0;
     results.clear();
+    relayed.clear();
   },
   count(method) {
     return this.applied.filter(([m]) => m === method).length;
@@ -35,6 +38,7 @@ export const chain = {
 };
 
 const results = new Map(); // hash -> 'SUCCESS' | 'FAILED'
+const relayed = new Set(); // hashes of relayed calls that landed
 const hashOf = (tx) => tx.hash().toString('hex');
 
 function decodeInvocation(tx) {
@@ -70,7 +74,13 @@ function applyPayment(tx) {
 }
 
 const rpcServer = getServer();
-rpcServer.getAccount = async (address) => new Account(address, String(chain.seq));
+rpcServer.getAccount = async (address) => {
+  if (chain.staleAccountReads > 0) {
+    chain.staleAccountReads -= 1;
+    throw new Error(`Account not found: ${address}`);
+  }
+  return new Account(address, String(chain.seq));
+};
 rpcServer.prepareTransaction = async (tx) => {
   applyInvocation(decodeInvocation(tx), { dryRun: true });
   return tx;
@@ -142,6 +152,8 @@ horizon.submitTransaction = async (tx) => {
   if (behaviour === 'drop') throw horizonError(504);
   if (tx.innerTransaction) {
     applyInvocation(decodeInvocation(inner)); // fee bumps don't use the platform's sequence
+    relayed.add(hashOf(tx));
+    if (behaviour === 'late') throw horizonError(504);
     return { hash: hashOf(tx) };
   }
   if (BigInt(tx.sequence) !== chain.seq + 1n) throw horizonError(400, 'tx_bad_seq');
@@ -153,3 +165,11 @@ horizon.submitTransaction = async (tx) => {
   chain.applied.push(['onboard', worker, creates]);
   return { hash: hashOf(tx) };
 };
+horizon.transactions = () => ({
+  transaction: (hash) => ({
+    call: async () => {
+      if (!relayed.has(hash)) throw horizonError(404);
+      return { hash, successful: true };
+    },
+  }),
+});

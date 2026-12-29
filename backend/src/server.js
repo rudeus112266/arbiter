@@ -593,7 +593,7 @@ app.post('/sponsor/withdraw', rateLimited('sponsor', byIp), async (req, res) => 
     res.json(result);
   } catch (err) {
     req.log.error({ err }, 'sponsor withdraw failed');
-    res.status(400).json({ error: err.message });
+    res.status(err.unconfirmed ? 504 : 400).json({ error: err.message });
   }
 });
 

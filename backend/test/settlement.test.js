@@ -98,6 +98,16 @@ describe('a settlement whose own result was lost', () => {
     assert.deepEqual([r.resolved, r.refunded, r.rep], [1, 0, { matched: 1, total: 1 }]);
   });
 
+  test('a server that is behind and does not know the platform account yet does not cost anyone the payout', async () => {
+    workersAnswering(['four', 'four', 'four']);
+    const id = await ask();
+    chain.staleAccountReads = 3;
+    const job = await settled(id);
+    assert.equal(job.outcome, 'resolved');
+    assert.equal(chain.count('resolve'), 1);
+    assert.equal(chain.count('refund'), 0);
+  });
+
   test('resolve() landed but timed out for us: reported as paid, counted once, no refund sent', async () => {
     const r = await agreeing(() => { chain.behave.resolve = ['late']; });
     assert.equal(r.job.outcome, 'resolved');
@@ -128,7 +138,7 @@ describe('a settlement whose own result was lost', () => {
   });
 
   test('resolve() never reached the network: refunded for real', async () => {
-    const r = await agreeing(() => { chain.behave.resolve = ['drop', 'drop']; });
+    const r = await agreeing(() => { chain.behave.resolve = ['drop', 'drop', 'drop']; });
     assert.equal(r.job.outcome, 'refunded');
     assert.match(r.job.refundTx, /^[0-9a-f]{64}$/);
     assert.deepEqual([r.resolved, r.refunded], [0, 1]);
@@ -136,8 +146,8 @@ describe('a settlement whose own result was lost', () => {
 
   test('neither call reached the network: still in escrow, and says so', async () => {
     const r = await agreeing(() => {
-      chain.behave.resolve = ['drop', 'drop'];
-      chain.behave.refund = ['drop', 'drop'];
+      chain.behave.resolve = ['drop', 'drop', 'drop'];
+      chain.behave.refund = ['drop', 'drop', 'drop'];
     });
     assert.equal(r.job.outcome, 'refund_pending_timeout');
     assert.equal(r.job.autoRefundAfterLedgers > 0, true);
@@ -192,7 +202,7 @@ describe('prepaid charge()', () => {
   });
 
   test('a charge that never happened is still an error, and opens no job', async () => {
-    chain.behave.charge = ['drop', 'drop'];
+    chain.behave.charge = ['drop', 'drop', 'drop'];
     await assert.rejects(() => askMetered(payer, 'What is 2+2?', 'standard'), /socket hang up/);
     assert.equal(chain.questions.size, 0);
   });
