@@ -84,7 +84,7 @@ test('a job that never settles times out', async ({ page }) => {
   await ask(page);
   await expect(page.getByRole('status')).toContainText('Getting a demo answer');
   await page.clock.runFor(1_000);
-  await page.clock.fastForward(31_000);
+  await page.clock.fastForward(61_000);
   await expect(page.getByRole('status')).toContainText('took too long');
 });
 
