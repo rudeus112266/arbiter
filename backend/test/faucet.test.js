@@ -86,6 +86,13 @@ test('a chain outage before anything was sent gives the claim back', async () =>
   assert.equal((await claimFaucet(address)).amount, '5');
 });
 
+test('a network server that is briefly behind does not fail the claim', async () => {
+  const address = onboarded();
+  chain.staleAccountReads = 2;
+  assert.equal((await claimFaucet(address)).amount, '5');
+  assert.equal(chain.count('payment'), 1);
+});
+
 test('a payment that may have landed keeps the claim: never paid twice', async () => {
   for (const behaviour of ['late', 'drop']) {
     const address = onboarded();

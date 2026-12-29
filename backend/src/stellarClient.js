@@ -43,7 +43,7 @@ const ADMIN_TX_TIMEOUT_MS = 35_000;
 // The public RPC's servers aren't always in step: one that is behind can
 // answer that an account doesn't exist, or not know a question just paid
 // for. Reads made before anything is signed wait that out.
-const RPC_READ_RETRY = {
+export const RPC_READ_RETRY = {
   attempts: 5,
   timeoutMs: 6_000,
   baseDelayMs: 400,

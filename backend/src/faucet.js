@@ -1,11 +1,11 @@
 import { Networks, Operation, TransactionBuilder, BASE_FEE } from '@stellar/stellar-sdk';
 import { config } from './config.js';
-import { getAdminKeypair, getServer, serializePlatformTx } from './stellarClient.js';
+import { getAdminKeypair, getServer, serializePlatformTx, RPC_READ_RETRY } from './stellarClient.js';
 import { canHoldUsdc, usdcAsset } from './sponsor.js';
 import { stroopsToUsdc } from './pricing.js';
 import { store } from './store.js';
 import { logger } from './logger.js';
-import { withTimeout } from './retry.js';
+import { withRetry, withTimeout } from './retry.js';
 
 /**
  * Gives a new user test USDC to try the product with. On this testnet
@@ -114,7 +114,7 @@ function sendTestUsdc(address) {
     // transaction and handed out a sequence number that is already used.
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       if (attempt > 1) await new Promise((r) => setTimeout(r, config.settlementRecheckMs));
-      const account = await withTimeout(() => srv.getAccount(admin.publicKey()), 5_000, 'faucet getAccount');
+      const account = await withRetry(() => srv.getAccount(admin.publicKey()), { ...RPC_READ_RETRY, label: 'faucet getAccount' });
       const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: config.networkPassphrase })
         .addOperation(Operation.payment({ destination: address, asset: usdcAsset(), amount: stroopsToUsdc(config.faucet.amountStroops) }))
         .setTimeout(30)
