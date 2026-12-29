@@ -1,5 +1,6 @@
 import { Contract, TransactionBuilder, Address, nativeToScVal, rpc } from '@stellar/stellar-sdk';
 import { serverConfig } from './serverConfig.js';
+import { retryRead } from './retryRead.js';
 
 const SOROBAN_RPC_URL = import.meta.env.VITE_SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
 const NETWORK_PASSPHRASE = import.meta.env.VITE_NETWORK_PASSPHRASE || 'Test SDF Network ; September 2015';
@@ -26,13 +27,13 @@ function getServer() {
  * just like they can answer questions. */
 async function buildUnsignedCallXdr(sourceAddress, method, args) {
   const srv = getServer();
-  const account = await srv.getAccount(sourceAddress);
+  const account = await retryRead(() => srv.getAccount(sourceAddress));
   const contract = new Contract(await getContractId());
   const tx = new TransactionBuilder(account, { fee: '100', networkPassphrase: NETWORK_PASSPHRASE })
     .addOperation(contract.call(method, ...args))
     .setTimeout(60)
     .build();
-  const prepared = await srv.prepareTransaction(tx);
+  const prepared = await retryRead(() => srv.prepareTransaction(tx));
   return prepared.toXDR();
 }
 

@@ -1,6 +1,7 @@
 /** Shared by the live testnet tests: a small client for the public API. Refuses anything but testnet. */
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { retryRead } from '../../app/src/retryRead.js';
 
 const sdk = createRequire(new URL('../../demo-agent/package.json', import.meta.url))('@stellar/stellar-sdk');
 export const { Keypair, TransactionBuilder, Contract, Address, nativeToScVal, rpc, Horizon } = sdk;
@@ -35,10 +36,10 @@ const sign = (xdr, kp) => {
   return tx.toXDR();
 };
 export async function call(kp, method, ...args) {
-  const account = await soroban.getAccount(kp.publicKey());
+  const account = await retryRead(() => soroban.getAccount(kp.publicKey()));
   const tx = new TransactionBuilder(account, { fee: '100', networkPassphrase: cfg.network })
     .addOperation(new Contract(cfg.contractId).call(method, ...args)).setTimeout(60).build();
-  return sign((await soroban.prepareTransaction(tx)).toXDR(), kp);
+  return sign((await retryRead(() => soroban.prepareTransaction(tx))).toXDR(), kp);
 }
 export const addr = (a) => new Address(a).toScVal();
 export const u64 = (v) => nativeToScVal(BigInt(v), { type: 'u64' });
