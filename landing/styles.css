@@ -47,7 +47,7 @@
 /* Reset */
 [hidden] { display: none !important; }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 104px; /* the sticky header is 88px */ }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body {
   font-family: var(--font-sans);
@@ -67,7 +67,7 @@ code { font-family: var(--font-mono); font-size: 0.9em; background: rgba(255,255
 :focus-visible { outline: 2px solid var(--white); outline-offset: 3px; }
 a:focus-visible, summary:focus-visible { border-radius: 4px; }
 .btn:focus-visible, .copy-btn:focus-visible, .nav-cta:focus-visible { border-radius: 999px; }
-section[id] { scroll-margin-top: 72px; }
+section[id] { scroll-margin-top: -32px; } /* sections bring their own padding */
 
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;

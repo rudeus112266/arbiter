@@ -125,6 +125,18 @@ test('config.js uses the page origin only under /welcome/', async ({ page, baseU
   expect(await apiBase()).not.toBe(baseURL);
 });
 
+test('going back with the keyboard never leaves the focus under the sticky header', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // no smooth scroll to wait for
+  await page.getByRole('contentinfo').getByRole('link', { name: 'FAQ' }).focus();
+  const covered = [];
+  for (let i = 0; i < 14; i += 1) {
+    await page.keyboard.press('Shift+Tab');
+    const top = await page.evaluate(() => document.activeElement.closest('header') ? null : document.activeElement.getBoundingClientRect().top);
+    if (top !== null && top < 88) covered.push(await page.evaluate(() => document.activeElement.textContent.trim().slice(0, 40)));
+  }
+  expect(covered).toEqual([]);
+});
+
 test('the menu opens and closes on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const toggle = page.getByRole('button', { name: 'Toggle navigation menu' });
