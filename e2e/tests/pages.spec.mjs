@@ -23,6 +23,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
         });
         expect(content, 'page is wider than the screen').toBeLessThanOrEqual(screen);
         expect(problems).toEqual([]);
+
+        // In running text a link may be as small as the text.
+        const tooSmall = await page.locator('button:visible, summary:visible, nav a:visible, header a:visible').evaluateAll((els) =>
+          els.filter((e) => e.offsetHeight < 44 || e.scrollWidth > e.clientWidth + 1).map((e) => `${e.textContent.trim()}: ${e.offsetHeight}px`));
+        expect(tooSmall, 'too small to tap, or the label spills out').toEqual([]);
       });
     }
   });

@@ -33,6 +33,19 @@ test('the main button leads to the demo, which returns a labelled result and a n
   await expect(page.getByLabel('Your question').filter({ visible: true })).toBeVisible();
 });
 
+test('the result is on screen on a phone, even when the question box is at the bottom edge', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // no smooth scroll to wait for
+  // Where typing leaves the page when it interrupts the jump from "Try the free demo".
+  await page.getByLabel('Your question').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.getByLabel('Your question').focus();
+  await page.keyboard.type(QUESTION);
+  await page.keyboard.press('Enter');
+  const result = page.getByRole('status');
+  await expect(result).toContainText('Simulated result');
+  await expect(result).toBeInViewport({ ratio: 1 });
+});
+
 test('an AI draft is labelled as one', async ({ page }) => {
   await mockJob(page, { status: 'settled', outcome: 'resolved', answer: 'No.', confidence: 0.82, reconciliationMethod: 'llm-draft' });
   await ask(page);
@@ -110,6 +123,18 @@ test('config.js uses the page origin only under /welcome/', async ({ page, baseU
   await page.goto('/leaderboard.html');
   await page.addScriptTag({ url: '/welcome/config.js' });
   expect(await apiBase()).not.toBe(baseURL);
+});
+
+test('going back with the keyboard never leaves the focus under the sticky header', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // no smooth scroll to wait for
+  await page.getByRole('contentinfo').getByRole('link', { name: 'FAQ' }).focus();
+  const covered = [];
+  for (let i = 0; i < 14; i += 1) {
+    await page.keyboard.press('Shift+Tab');
+    const top = await page.evaluate(() => document.activeElement.closest('header') ? null : document.activeElement.getBoundingClientRect().top);
+    if (top !== null && top < 88) covered.push(await page.evaluate(() => document.activeElement.textContent.trim().slice(0, 40)));
+  }
+  expect(covered).toEqual([]);
 });
 
 test('the menu opens and closes on a phone', async ({ page }) => {

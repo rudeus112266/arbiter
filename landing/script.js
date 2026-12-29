@@ -248,6 +248,9 @@
     if ((state === "resolved" || state === "refunded") && APP_BASE) {
       addText("a", "try-it-next", "Ask human verifiers in the app").href = `${APP_BASE}/dashboard.html`;
     }
+    // Typing cancels the jump from "Try the free demo" half way, and on a phone
+    // the result starts below the fold.
+    tryItResult.scrollIntoView({ block: "nearest" });
   }
 
   if (tryItForm) {

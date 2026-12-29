@@ -21,6 +21,8 @@ Playwright's own build (`npx playwright install chromium`).
 | `landing.spec.mjs` | demo results and their labels, every error state, next step into the app |
 | `dashboard.spec.mjs` | free sandbox question with no wallet |
 | `pages.spec.mjs` | every page on phone and desktop: no errors, no failed requests, no overflow |
+| `paid.spec.mjs` | paid form before paying: refund wording, people online, refused price |
+| `admin.spec.mjs` | no admin token on the server, rejected token |
 | `login.spec.mjs` | new wallet, refresh, log out, come back, restore from a key, wrong key |
 
 `npm run test:live` is separate: it moves test money on Stellar testnet through a

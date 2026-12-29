@@ -42,7 +42,7 @@
             <button id="paid-quote" type="submit">See the price</button>
           </form>
           <div id="paid-confirm" class="hidden">
-            <p>Price: <strong id="paid-price"></strong>. You get a full refund if people do not agree on an answer.</p>
+            <p>Price: <strong id="paid-price"></strong>. <span id="paid-refund-rule"></span></p>
             <button id="paid-pay" type="button">Pay</button>
             <button id="paid-cancel" class="secondary" type="button">Cancel</button>
           </div>
@@ -50,7 +50,7 @@
             <p id="paid-resume-text"></p>
             <button id="paid-resume-btn" type="button">Resume</button>
           </div>
-          <p id="paid-status" class="muted small" role="status" aria-live="polite"></p>
+          <p id="paid-status" class="status" role="status" aria-live="polite"></p>
           <div id="paid-result" class="ask-answer hidden" role="status">
             <strong id="paid-result-title"></strong>
             <p id="paid-answer"></p>

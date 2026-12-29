@@ -53,6 +53,10 @@ header h1 {
 a {
   color: var(--link);
 }
+header .sub a {
+  display: inline-block;
+  padding: 13px 10px 13px 0;
+}
 
 .tag {
   font-size: 0.85rem;
@@ -348,6 +352,9 @@ fieldset {
 .row > * {
   min-width: 0;
 }
+.row > button {
+  flex: none; /* or the label spills out of a squeezed button */
+}
 #wallet-address,
 .address,
 code {
@@ -382,10 +389,6 @@ code {
   textarea {
     min-height: 44px;
     font-size: 16px; /* below 16px iOS Safari zooms the page on focus */
-  }
-  header .sub a {
-    display: inline-block;
-    padding: 13px 10px 13px 0;
   }
   .row {
     flex-wrap: wrap;
@@ -659,11 +662,9 @@ button.link {
     transition: none !important;
   }
 }
-@media (max-width: 700px) {
-  a.admin-nav-link {
-    min-height: 44px;
-    align-content: center;
-  }
+a.admin-nav-link {
+  min-height: 44px;
+  align-content: center;
 }
 .q-answer {
   margin: 0 0 0.25rem;
