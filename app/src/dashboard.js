@@ -165,7 +165,7 @@ if (askForm) {
         askAnswer.textContent = r.answer;
         askAnswer.classList.remove('hidden');
       } else {
-        setStatus(askStatus, `The simulated workers did not agree, so a real question would be refunded${r.reason ? ` (${r.reason})` : ''}.`);
+        setStatus(askStatus, `The simulated verifiers did not agree, so a real question would be refunded${r.reason ? ` (${r.reason})` : ''}.`);
       }
     });
   });
