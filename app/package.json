@@ -23,6 +23,8 @@
     "axios": "^1.23.0",
     "@stellar/freighter-api": {
       "semver": "^7.8.6"
-    }
+    },
+    "toml": "^5.0.1",
+    "decode-uri-component": "^0.5.1"
   }
 }
