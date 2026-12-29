@@ -37,25 +37,40 @@ export function rankLeaderboard(rows, limit = 50) {
     .slice(0, limit);
 }
 
+const MAX_ROWS = 200;
+const CACHE_MS = 15_000;
+let cached = null; // { at, rows: Promise }
+
+/** Anyone may ask for this, and every row costs a chain read, so visitors
+ * share one result for a few seconds. */
 export async function getLeaderboard(limit = 50) {
+  if (!cached || Date.now() - cached.at > CACHE_MS) {
+    const mine = { at: Date.now(), rows: buildLeaderboard() };
+    mine.rows.catch(() => { if (cached === mine) cached = null; });
+    cached = mine;
+  }
+  return (await cached.rows).slice(0, limit);
+}
+
+async function buildLeaderboard() {
   const ids = await getKnownWorkerIds();
 
   const rows = await Promise.all(
     ids.map(async (workerId) => {
       const rep = await getReputation(workerId);
-      const isAddress = workerId.startsWith('G') && workerId.length === 56;
-      const stakeStroops = isAddress ? await getStakeOnChain(workerId).catch(() => 0n) : 0n;
       return {
         workerId,
         totalAnswers: rep.total,
         matched: rep.matched,
         matchRatio: rep.total > 0 ? rep.matched / rep.total : null,
-        stakeStroops: stakeStroops.toString(),
-        stake: stroopsToUsdc(stakeStroops),
         established: rep.total >= config.worker.minAnswersBeforeReputationGate,
       };
     }),
   );
 
-  return rankLeaderboard(rows, limit);
+  return Promise.all(rankLeaderboard(rows, MAX_ROWS).map(async (row) => {
+    const isAddress = row.workerId.startsWith('G') && row.workerId.length === 56;
+    const stakeStroops = isAddress ? await getStakeOnChain(row.workerId).catch(() => 0n) : 0n;
+    return { ...row, stakeStroops: stakeStroops.toString(), stake: stroopsToUsdc(stakeStroops) };
+  }));
 }

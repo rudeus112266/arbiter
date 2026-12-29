@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { getAdminKeypair, u64Arg, addressArg, serializePlatformTx } from './stellarClient.js';
 import { withRetry } from './retry.js';
 import { store } from './store.js';
+import { logger } from './logger.js';
 
 // Horizon submission is safe to retry as a whole: a resubmission of the
 // same already-signed transaction either succeeds once or comes back with
@@ -36,6 +37,20 @@ export class OnboardRetryError extends Error {
     super(message);
     this.name = 'OnboardRetryError';
   }
+}
+
+/** Every sponsored signup locks some of the platform's XLM as reserves, and
+ * settlements need that XLM for fees, so there is a limit per day. */
+export class OnboardLimitError extends Error {
+  constructor() {
+    super('new wallet setup has reached its limit for today — try again tomorrow');
+    this.name = 'OnboardLimitError';
+  }
+}
+
+const onboardDayKey = () => `onboard:day:${new Date().toISOString().slice(0, 10)}`;
+async function assertOnboardingOpen() {
+  if (Number(await store.get(onboardDayKey())) >= config.onboardDailyMax) throw new OnboardLimitError();
 }
 
 export function usdcAsset() {
@@ -79,6 +94,7 @@ export async function buildSponsoredOnboardTx(workerAddress) {
   }
   const existing = await loadAccountOrNull(workerAddress, 'horizon.loadAccount(worker)');
   if (hasUsdcTrustline(existing)) return { alreadyOnboarded: true };
+  await assertOnboardingOpen();
 
   const platformAccount = await withRetry(() => getHorizon().loadAccount(admin.publicKey()), {
     ...HORIZON_RETRY_OPTS,
@@ -170,12 +186,17 @@ export async function finalizeSponsoredOnboardTx(workerSignedXdr) {
   try {
     // Queued behind settlements: submitted alongside one, whichever landed
     // second would fail on the sequence number, and it could be the payout.
-    const res = await serializePlatformTx(() =>
-      withRetry(() => getHorizon().submitTransaction(tx), {
+    // Checked and counted inside the queue, so signups can't overshoot.
+    const res = await serializePlatformTx(async () => {
+      await assertOnboardingOpen();
+      const sent = await withRetry(() => getHorizon().submitTransaction(tx), {
         ...HORIZON_RETRY_OPTS,
         label: 'horizon.submitTransaction(onboard)',
-      }),
-    );
+      });
+      await store.incr(onboardDayKey(), 48 * 60 * 60 * 1000)
+        .catch((err) => logger.error({ err }, 'could not count a sponsored signup'));
+      return sent;
+    });
     return { hash: res.hash };
   } catch (err) {
     if (onboardCanBeRebuilt(err)) throw new OnboardRetryError('onboarding was overtaken by another transaction — build and sign it again');
@@ -245,6 +266,11 @@ async function relayFeeBump(signedInnerXdr, label, functionName, args) {
 
   const admin = getAdminKeypair();
   const feeBumpTx = TransactionBuilder.buildFeeBumpTransaction(admin, BASE_FEE, innerTx, config.networkPassphrase);
+  // The fee includes whatever resource fee the inner transaction declares,
+  // which its author chose, so it is bounded before the platform signs.
+  if (BigInt(feeBumpTx.fee) > BigInt(config.maxRelayFeeStroops)) {
+    throw new Error(`${label}: the network fee is above the ${config.maxRelayFeeStroops} stroops this server will pay`);
+  }
   feeBumpTx.sign(admin);
 
   const res = await withRetry(() => getHorizon().submitTransaction(feeBumpTx), {

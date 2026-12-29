@@ -3,7 +3,7 @@ import { config } from './config.js';
 
 const PREFIX = 'job:';
 
-// A single durable list of every jobId ever created, in most-recent-first
+// A single durable list of every paid jobId ever created, in most-recent-first
 // order — jobs themselves are keyed by jobId (job:{id}), fine for a single
 // lookup but not enumerable on their own. Same index pattern as dispatch.js's
 // WORKER_INDEX_KEY / payerIndex.js's payer index: bounded and durable, since
@@ -13,7 +13,16 @@ const PREFIX = 'job:';
 const JOB_INDEX_KEY = 'known-job-ids';
 const MAX_TRACKED_JOBS = 5_000;
 
-async function indexJob(jobId) {
+// One at a time: two overlapping read-then-write updates would lose an id,
+// and recovery.js can only finish questions it can find here.
+let indexing = Promise.resolve();
+function indexJob(jobId) {
+  const done = indexing.then(() => addToIndex(jobId));
+  indexing = done.catch(() => {});
+  return done;
+}
+
+async function addToIndex(jobId) {
   const known = (await store.get(JOB_INDEX_KEY)) || [];
   if (known.includes(jobId)) return;
   await store.set(JOB_INDEX_KEY, [jobId, ...known].slice(0, MAX_TRACKED_JOBS));
@@ -58,7 +67,8 @@ export async function createJob(jobId, initial) {
     ...initial,
   };
   await store.set(PREFIX + jobId, record, config.jobResultTtlMs);
-  await indexJob(jobId);
+  // Free sandbox jobs would push paid questions out of the bounded index.
+  if (!record.sandbox) await indexJob(jobId);
   return record;
 }
 

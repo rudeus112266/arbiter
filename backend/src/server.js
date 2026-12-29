@@ -17,7 +17,7 @@ import {
 } from './dispatch.js';
 import { isDemoRoute } from './demoOnly.js';
 import { getStats } from './stats.js';
-import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription } from './push.js';
+import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription, cleanSubscription } from './push.js';
 import { getPayerQuestionIds, summarizePayerQuestions } from './payerIndex.js';
 import { requiresAuth, buildChallengeXdr, verifyChallengeAndIssueSession, verifySessionToken } from './workerAuth.js';
 import {
@@ -25,6 +25,7 @@ import {
   finalizeSponsoredOnboardTx,
   SponsorValidationError,
   OnboardRetryError,
+  OnboardLimitError,
   feeBumpSubmitPayment,
   feeBumpStake,
   feeBumpWithdraw,
@@ -39,7 +40,7 @@ import { askMetered, getMeteredBalance, depositInstructions } from './metered.js
 import { getLeaderboard } from './leaderboard.js';
 import { stroopsToUsdc, resolveTier, listTiersForClient, MAX_SURGE_MULTIPLIER } from './pricing.js';
 import { isLlmConfigured } from './reconcile.js';
-import { checkRateLimit } from './rateLimit.js';
+import { checkRateLimit, clientKey } from './rateLimit.js';
 import { issueSandboxChallenge, startSandboxFulfillment } from './sandbox.js';
 import { requireAdmin } from './adminAuth.js';
 import { listTransactions, listWorkers, listPayers, getTreasury, getFeeRevenue, listAnchorPayouts, listAnchorKyc } from './admin.js';
@@ -137,7 +138,7 @@ function rateLimited(bucket, keyFn) {
     next();
   };
 }
-const byIp = (req) => req.ip;
+const byIp = (req) => clientKey(req.ip);
 
 app.get('/health', (req, res) => {
   res.json({ ok: true, onlineWorkers: onlineWorkerCount(), contractId: config.contractId });
@@ -168,7 +169,7 @@ app.get('/config', (req, res) => {
 // backend's own record (stated plainly, not independently verifiable);
 // stake is read live from the contract, so at least that part of every row
 // is checkable by anyone without trusting this API at all.
-app.get('/leaderboard', async (req, res) => {
+app.get('/leaderboard', rateLimited('read', byIp), async (req, res) => {
   try {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
     const leaderboard = await getLeaderboard(limit);
@@ -394,7 +395,7 @@ app.post('/payers/:address/session', rateLimited('push', byIp), requireStellarAd
   res.json(session);
 });
 
-app.get('/payers/:address/balance', requireStellarAddress, async (req, res) => {
+app.get('/payers/:address/balance', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   if (verifySessionToken(req.query.token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
   }
@@ -495,6 +496,7 @@ app.post('/sponsor/onboard/build', rateLimited('sponsor', byIp), async (req, res
     res.json(await buildSponsoredOnboardTx(address));
   } catch (err) {
     if (err instanceof SponsorValidationError) return res.status(400).json({ error: err.message });
+    if (err instanceof OnboardLimitError) return res.status(429).json({ error: err.message });
     req.log.error({ err }, 'sponsor onboard/build failed');
     res.status(500).json({ error: 'could not build the onboarding transaction — try again shortly' });
   }
@@ -511,6 +513,7 @@ app.post('/sponsor/onboard/submit', rateLimited('sponsor', byIp), async (req, re
       req.log.warn({ err: err.message }, 'sponsor onboard/submit rejected');
       return res.status(400).json({ error: err.message });
     }
+    if (err instanceof OnboardLimitError) return res.status(429).json({ error: err.message });
     if (err instanceof OnboardRetryError) {
       req.log.warn('sponsor onboard/submit overtaken — asked the client to rebuild');
       return res.status(409).json({ error: err.message, retryable: true });
@@ -598,7 +601,7 @@ app.post('/sponsor/withdraw', rateLimited('sponsor', byIp), async (req, res) => 
 // Worker on-chain balances — accrued earnings and staked bond.
 // ---------------------------------------------------------------------
 
-app.get('/workers/:address/owed', requireStellarAddress, async (req, res) => {
+app.get('/workers/:address/owed', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   try {
     const owedStroops = await getOwedOnChain(req.params.address);
     res.json({ owedStroops: owedStroops.toString(), owed: stroopsToUsdc(owedStroops) });
@@ -608,7 +611,7 @@ app.get('/workers/:address/owed', requireStellarAddress, async (req, res) => {
   }
 });
 
-app.get('/workers/:address/stake', requireStellarAddress, async (req, res) => {
+app.get('/workers/:address/stake', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   try {
     const stakeStroops = await getStakeOnChain(req.params.address);
     res.json({ stakeStroops: stakeStroops.toString(), stake: stroopsToUsdc(stakeStroops) });
@@ -649,10 +652,12 @@ app.post('/workers/:address/push-subscribe', rateLimited('push', byIp), async (r
   if (requiresAuth(req.params.address) && verifySessionToken(token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
-  if (!subscription || typeof subscription !== 'object' || !subscription.endpoint) {
+  const cleaned = cleanSubscription(subscription);
+  if (!cleaned) {
     return res.status(400).json({ error: 'a valid PushSubscription object is required' });
   }
-  await saveSubscription(req.params.address, subscription, Array.isArray(categories) ? categories : []);
+  const names = (Array.isArray(categories) ? categories : []).filter((c) => typeof c === 'string' && c.length <= 100).slice(0, 20);
+  await saveSubscription(req.params.address, cleaned, names);
   res.json({ ok: true });
 });
 
@@ -702,7 +707,7 @@ app.get('/app/events', async (req, res) => {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
 
-  const allowed = await checkConnectionRateLimit(req.ip);
+  const allowed = await checkConnectionRateLimit(clientKey(req.ip));
   if (!allowed) {
     return res.status(429).json({ error: 'too many worker connections from this address, try again shortly' });
   }
@@ -746,6 +751,7 @@ app.post('/app/answer', rateLimited('answer', byIp), (req, res) => {
   if (!questionId || !workerId || typeof answer !== 'string') {
     return res.status(400).json({ error: 'questionId, workerId, and answer are required' });
   }
+  if (answer.trim() === '') return res.status(400).json({ error: 'answer must not be blank' });
   if (answer.length > config.maxAnswerLength) {
     return res.status(400).json({ error: `answer must be at most ${config.maxAnswerLength} characters` });
   }

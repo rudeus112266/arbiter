@@ -14,16 +14,9 @@ test("nextQuestionId values fit within u64 range (the contract's question_id typ
   assert.ok(id <= 2n ** 64n - 1n);
 });
 
-test('ids minted by this process share a common high-32-bit salt (defense-in-depth against cross-process collisions)', async () => {
-  const a = await nextQuestionId();
-  const b = await nextQuestionId();
-  assert.equal(a >> 32n, b >> 32n);
-});
-
-test('the low 32 bits increment monotonically within a process', async () => {
-  const a = await nextQuestionId();
-  const b = await nextQuestionId();
-  const lowA = a & 0xffffffffn;
-  const lowB = b & 0xffffffffn;
-  assert.ok(lowB > lowA);
+test('one id says nothing about the next: no shared prefix, no sequence', async () => {
+  const ids = await Promise.all(Array.from({ length: 200 }, () => nextQuestionId()));
+  assert.ok(new Set(ids.map((id) => id >> 32n)).size > 190, 'high halves differ');
+  const steps = ids.slice(1).map((id, i) => id - ids[i]);
+  assert.ok(new Set(steps).size > 190, 'no regular step between ids');
 });

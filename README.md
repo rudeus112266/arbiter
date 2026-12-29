@@ -194,9 +194,8 @@ code) turned up 13 real issues, critical to low priority. All are fixed.
   first); does not eliminate it for a sufficiently patient attacker.
 - **Horizontal scaling without Redis risked colliding question ids**,
   which fails a real payer's `submit()` on-chain, not just in memory.
-  Fixed: `pendingQuestions.js` mints ids as `(random 32-bit process
-  salt << 32) | sequence`, so two memory-only instances would need to
-  independently roll the same salt to collide.
+  Fixed: `pendingQuestions.js` mints ids as 64 random bits, so instances
+  need no shared counter and one id says nothing about the next.
 - **`refund_timeout()` racing a legitimate `resolve()`** meant a payer could
   claw back money for work already done. Not eliminated — permissionless
   means permissionless, that's the fail-safe's entire point — but

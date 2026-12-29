@@ -49,6 +49,12 @@ export const config = Object.freeze({
   // On SIGTERM, how long to let questions being settled finish.
   shutdownGraceMs: num(process.env.SHUTDOWN_GRACE_MS, 25_000),
 
+  // The most network fee paid for one relayed call (sponsor.js). 1 XLM.
+  maxRelayFeeStroops: num(process.env.MAX_RELAY_FEE_STROOPS, 10_000_000),
+
+  // Sponsored wallet setups per UTC day (sponsor.js); each locks up to 1.5 XLM.
+  onboardDailyMax: num(process.env.ONBOARD_DAILY_MAX, 200),
+
   minConfidence: num(process.env.MIN_CONFIDENCE, 0.6),
 
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
@@ -119,6 +125,12 @@ export const config = Object.freeze({
     answer: Object.freeze({
       max: num(process.env.ANSWER_RATE_LIMIT_MAX, 60),
       windowMs: num(process.env.ANSWER_RATE_LIMIT_WINDOW_MS, 60_000),
+    }),
+    // Routes anyone can call that read the chain through our RPC provider,
+    // which settlements depend on too.
+    read: Object.freeze({
+      max: num(process.env.READ_RATE_LIMIT_MAX, 120),
+      windowMs: num(process.env.READ_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
     // Sandbox mode is free (no real payment), so it needs its own — more
     // generous, but still real — limit rather than sharing the paid-flow

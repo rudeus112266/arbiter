@@ -134,3 +134,17 @@ test('decrIfAtLeast succeeds atomically when the balance covers the amount', asy
 test('decrIfAtLeast treats a never-written key as a zero balance', async () => {
   assert.equal(await store.decrIfAtLeast(uniqueKey('credit'), 1), false);
 });
+
+test('MemoryStore drops expired entries nobody asks for again, and keeps the rest', async () => {
+  const gone = uniqueKey('gone');
+  const kept = uniqueKey('kept');
+  const forever = uniqueKey('forever');
+  await store.set(gone, 'x', 1);
+  await store.set(kept, 'x', 60_000);
+  await store.set(forever, 'x');
+  await new Promise((r) => setTimeout(r, 10));
+  store.sweep();
+  assert.equal(store.map.has(gone), false);
+  assert.equal(await store.get(kept), 'x');
+  assert.equal(await store.get(forever), 'x');
+});

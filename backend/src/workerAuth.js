@@ -40,12 +40,16 @@ export function requiresAuth(workerId) {
   return StrKey.isValidEd25519PublicKey(workerId);
 }
 
+const challengeKey = (address, nonce) => `${CHALLENGE_PREFIX}${address}:${nonce}`;
+
 export async function buildChallengeXdr(workerAddress) {
   if (!StrKey.isValidEd25519PublicKey(workerAddress)) {
     throw new Error('not a valid Stellar address');
   }
   const nonce = randomBytes(32).toString('hex');
-  await store.set(CHALLENGE_PREFIX + workerAddress, nonce, CHALLENGE_TTL_MS);
+  // Keyed by nonce, so a second request for the same address (another tab,
+  // or someone else) can't cancel this one.
+  await store.set(challengeKey(workerAddress, nonce), 1, CHALLENGE_TTL_MS);
 
   const account = new Account(workerAddress, '0');
   const tx = new TransactionBuilder(account, { fee: '100', networkPassphrase: config.networkPassphrase })
@@ -62,22 +66,20 @@ export async function buildChallengeXdr(workerAddress) {
  * parse errors vs. verification failures. */
 export async function verifyChallengeAndIssueSession(workerAddress, signedXdr) {
   try {
-    const expectedNonce = await store.get(CHALLENGE_PREFIX + workerAddress);
-    if (!expectedNonce) return null; // no outstanding challenge, or it expired
-
     const tx = new Transaction(signedXdr, config.networkPassphrase);
     if (tx.operations.length !== 1) return null;
 
     const op = tx.operations[0];
     if (op.type !== 'manageData' || op.name !== MANAGE_DATA_NAME) return null;
-    if (op.value?.toString() !== expectedNonce) return null;
+    const key = challengeKey(workerAddress, op.value?.toString());
+    if (!(await store.get(key))) return null; // never issued to this address, already used, or expired
 
     if (tx.signatures.length !== 1) return null;
     const kp = Keypair.fromPublicKey(workerAddress);
     const valid = kp.verify(tx.hash(), tx.signatures[0].signature());
     if (!valid) return null;
 
-    await store.delete(CHALLENGE_PREFIX + workerAddress); // one-time use — no replay
+    await store.delete(key); // one-time use — no replay
     return issueSessionToken(workerAddress);
   } catch {
     return null; // malformed XDR, wrong network passphrase, etc. — all just "not authenticated"

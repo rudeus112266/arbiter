@@ -18,3 +18,15 @@ test('different keys have independent limits', async () => {
   assert.equal(await checkRateLimit(keyA, 1, 60_000), false);
   assert.equal(await checkRateLimit(keyB, 1, 60_000), true, 'a different key must not be affected by keyA being exhausted');
 });
+
+test('the window is fixed: refused requests do not push its end back', async () => {
+  const key = `fixed-${Date.now()}`;
+  const start = Date.now();
+  let allowedAgain = false;
+  await checkRateLimit(key, 1, 150);
+  while (Date.now() - start < 600 && !allowedAgain) {
+    await new Promise((r) => setTimeout(r, 30));
+    allowedAgain = await checkRateLimit(key, 1, 150);
+  }
+  assert.equal(allowedAgain, true);
+});
