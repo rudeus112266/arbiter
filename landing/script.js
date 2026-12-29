@@ -284,6 +284,18 @@
      Live platform stats: real settlements only. The line stays hidden if
      the API can't be reached.
   ------------------------------------------------------------------- */
+  const instantNote = document.getElementById("instant-note");
+  if (instantNote && API_BASE) {
+    fetch(`${API_BASE}/config`)
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((config) => {
+        if (config.instantAvailable === false) instantNote.hidden = false;
+      })
+      .catch(() => {
+        /* stays hidden */
+      });
+  }
+
   const trustLive = document.getElementById("trust-live");
   if (trustLive && API_BASE) {
     fetch(`${API_BASE}/stats`)

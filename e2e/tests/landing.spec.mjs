@@ -146,3 +146,13 @@ test('the menu opens and closes on a phone', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Pricing' })).toBeHidden();
   await expect(toggle).toBeFocused();
 });
+
+test('the AI draft tier says when this server cannot offer it', async ({ page }) => {
+  await page.route('**/config', (r) => r.fulfill(json({ instantAvailable: false })));
+  await page.reload();
+  await expect(page.getByText('Not available right now')).toBeVisible();
+
+  await page.route('**/config', (r) => r.fulfill(json({ instantAvailable: true })));
+  await page.reload();
+  await expect(page.getByText('Not available right now')).toBeHidden();
+});
