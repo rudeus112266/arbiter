@@ -31,3 +31,13 @@ is one only the owner can take (hosting account, push, mainnet).
 ## Evidence
 | Item | Status | Evidence |
 |---|---|---|
+| 1 Landing | green | browser tests; the AI tier says so when the server cannot offer it |
+| 2 Login | green | browser tests: new wallet, refresh, log out, restore, wrong key |
+| 3 Money in | green | live testnet: sponsored setup and 5 test USDC in a real browser |
+| 4 Buyer | green | live testnet: price, payment, answer in a real browser; refunds covered by tests |
+| 5 Verifier | green | live testnet: answered on a phone-sized screen, credited, withdrew |
+| 6 Quorum | green | backend tests; one person with several wallets is not prevented (mainnet gate) |
+| 7 Backend | green | backend suite, including restart recovery and lost network replies |
+| 8 Pages | green | browser tests at both sizes; no console errors in the live browser run |
+| 9 Hosted | red | not deployed; image layout rehearsed without Docker, the image itself never built |
+| 10 Owner's phone | red | needs item 9 |
