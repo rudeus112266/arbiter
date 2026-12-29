@@ -247,7 +247,7 @@ section[id] { scroll-margin-top: 72px; }
 }
 .try-it-row input::placeholder { color: var(--faint); }
 .try-it-row input:focus-visible { outline-offset: 2px; border-radius: 999px; }
-.try-it-result { margin-top: 16px; padding: 20px 24px; border-radius: var(--radius-sm); border: 1px dashed var(--border); min-height: 72px; }
+.try-it-result { scroll-margin-bottom: 24px; margin-top: 16px; padding: 20px 24px; border-radius: var(--radius-sm); border: 1px dashed var(--border); min-height: 72px; }
 .try-it-placeholder, .try-it-status { color: var(--faint); font-size: 0.9375rem; }
 .try-it-status { display: block; text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.8125rem; }
 .try-it-answer { margin-top: 8px; font-size: 1.25rem; color: var(--text); }

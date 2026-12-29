@@ -33,6 +33,19 @@ test('the main button leads to the demo, which returns a labelled result and a n
   await expect(page.getByLabel('Your question').filter({ visible: true })).toBeVisible();
 });
 
+test('the result is on screen on a phone, even when the question box is at the bottom edge', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // no smooth scroll to wait for
+  // Where typing leaves the page when it interrupts the jump from "Try the free demo".
+  await page.getByLabel('Your question').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.getByLabel('Your question').focus();
+  await page.keyboard.type(QUESTION);
+  await page.keyboard.press('Enter');
+  const result = page.getByRole('status');
+  await expect(result).toContainText('Simulated result');
+  await expect(result).toBeInViewport({ ratio: 1 });
+});
+
 test('an AI draft is labelled as one', async ({ page }) => {
   await mockJob(page, { status: 'settled', outcome: 'resolved', answer: 'No.', confidence: 0.82, reconciliationMethod: 'llm-draft' });
   await ask(page);
