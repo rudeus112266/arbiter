@@ -25,7 +25,18 @@ test('the example shows money behind the good citation and none behind the other
   await expect(cards.nth(2)).toContainText('We won’t back this yet.');
   await expect(page.getByText('$50 says')).toHaveCount(1);
   await expect(page.locator('#results img'), 'archive text is never markup').toHaveCount(0);
+  await expect(cards.nth(0)).toContainText('no real money is behind this yet');
+  await expect(cards.nth(1)).not.toContainText('real money');
   await expect(page.getByText('no money is set aside')).toBeVisible();
+
+  // One column: heading, form, then each result, all the full width.
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const boxes = await page.locator('main > header, main > form, article, main > footer').evaluateAll((els) => els.map((e) => ({ top: e.offsetTop, bottom: e.offsetTop + e.offsetHeight, width: e.offsetWidth })));
+    expect(boxes).toHaveLength(6);
+    boxes.slice(1).forEach((b, i) => expect(b.top, `block ${i + 1} at ${width}px`).toBeGreaterThanOrEqual(boxes[i].bottom));
+    expect(new Set(boxes.map((b) => b.width)).size).toBe(1);
+  }
 });
 
 test('nothing pasted, no citations, and a failing server each say what to do', async ({ page }) => {

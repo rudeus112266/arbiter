@@ -1,16 +1,17 @@
-.check { max-width: 720px; padding-top: 3rem; }
-.check .brand { margin: 0 0 1.5rem; font-weight: 600; color: var(--muted); }
-.check h1 { font-size: clamp(2.1rem, 7vw, 3.4rem); line-height: 1.05; letter-spacing: -0.035em; text-wrap: balance; }
-.check .lede { font-size: 1.15rem; line-height: 1.5; color: var(--muted); margin: 1rem 0 1.75rem; }
-.check textarea { width: 100%; font: inherit; font-size: 1.05rem; line-height: 1.5; padding: 1rem; border-radius: 14px; border: 1px solid var(--field); background: var(--panel); color: var(--fg); resize: vertical; }
-.check .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
-.check .actions button { min-height: 48px; padding: 0 1.4rem; font-size: 1.05rem; }
-.check .status { min-height: 1.5em; scroll-margin-top: 1rem; }
-.check footer { margin-top: 3rem; border-top: 1px solid var(--border); padding-top: 1rem; line-height: 1.5; }
+.bet { max-width: 720px; padding-top: 3rem; }
+.bet .brand { margin: 0 0 1.5rem; font-weight: 600; color: var(--muted); }
+.bet h1 { font-size: clamp(2.1rem, 7vw, 3.4rem); line-height: 1.05; letter-spacing: -0.035em; text-wrap: balance; }
+.bet .lede { font-size: 1.15rem; line-height: 1.5; color: var(--muted); margin: 1rem 0 1.75rem; }
+.bet textarea { width: 100%; font: inherit; font-size: 1.05rem; line-height: 1.5; padding: 1rem; border-radius: 14px; border: 1px solid var(--field); background: var(--panel); color: var(--fg); resize: vertical; }
+.bet .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+.bet .actions button { min-height: 48px; padding: 0 1.4rem; font-size: 1.05rem; }
+.bet .status { min-height: 1.5em; scroll-margin-top: 1rem; }
+.bet footer { margin-top: 3rem; border-top: 1px solid var(--border); padding-top: 1rem; line-height: 1.5; }
 
 .claim { background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 1.5rem; margin-top: 1.25rem; overflow-wrap: anywhere; animation: rise 0.5s calc(var(--i, 0) * 0.18s) both cubic-bezier(0.2, 0.8, 0.2, 1); }
 .claim .verdict { margin: 0 0 1.1rem; font-size: 1.7rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
 .claim .amount { font-size: 3.6rem; letter-spacing: -0.05em; line-height: 1; }
+.claim .demo-note { margin: -0.7rem 0 1.1rem; }
 .claim.backed .verdict { color: var(--good); }
 .claim.broken .verdict { color: var(--bad); }
 .claim.declined .verdict { color: var(--warn); }

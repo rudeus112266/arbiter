@@ -34,6 +34,7 @@ function quoteBlock(q) {
 
 function card(claim, cover) {
   const node = el('article', `claim ${claim.verdict}`, verdictLine(claim, cover));
+  if (claim.verdict === 'backed' && !cover.live) node.append(el('p', 'demo-note muted small', 'Demo: no real money is behind this yet.'));
   node.append(el('h2', '', claim.name || claim.citation), el('p', 'cite muted small', claim.citation + (claim.year ? ` (${claim.year})` : '')), el('p', 'headline', claim.headline));
   node.append(...claim.quotes.map(quoteBlock));
   if (claim.checks.length) {
