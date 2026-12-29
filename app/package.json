@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "node --check src/main.js"
+    "check": "node --check src/main.js",
+    "test": "node --test src/*.test.mjs"
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^1.7.5",
@@ -18,6 +19,12 @@
     "vite": "^5.4.10"
   },
   "overrides": {
-    "protobufjs": "^8"
+    "protobufjs": "^8",
+    "axios": "^1.23.0",
+    "@stellar/freighter-api": {
+      "semver": "^7.8.6"
+    },
+    "toml": "^5.0.1",
+    "decode-uri-component": "^0.5.1"
   }
 }

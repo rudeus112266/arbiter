@@ -42,6 +42,19 @@ export const config = Object.freeze({
   // after ledger N"); the contract enforces its own stored value regardless.
   timeoutLedgers: num(process.env.TIMEOUT_LEDGERS, 100),
 
+  // Pause between re-reads of a question's on-chain status when a
+  // settlement transaction's own result was lost (see oracle.js).
+  settlementRecheckMs: num(process.env.SETTLEMENT_RECHECK_MS, 3_000),
+
+  // On SIGTERM, how long to let questions being settled finish.
+  shutdownGraceMs: num(process.env.SHUTDOWN_GRACE_MS, 25_000),
+
+  // The most network fee paid for one relayed call (sponsor.js). 1 XLM.
+  maxRelayFeeStroops: num(process.env.MAX_RELAY_FEE_STROOPS, 10_000_000),
+
+  // Sponsored wallet setups per UTC day (sponsor.js); each locks up to 1.5 XLM.
+  onboardDailyMax: num(process.env.ONBOARD_DAILY_MAX, 200),
+
   minConfidence: num(process.env.MIN_CONFIDENCE, 0.6),
 
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
@@ -62,9 +75,22 @@ export const config = Object.freeze({
   // demos and the worker simulator only, never a real deployment.
   allowAnonymousWorkers: process.env.ALLOW_ANONYMOUS_WORKERS === 'true',
 
+  // Number of reverse-proxy hops in front of the app (Railway, Fly, Render:
+  // 1). Unset = 0 = trust none. Without it, every visitor behind the proxy
+  // has the proxy's IP and they all share one rate-limit bucket. Never set
+  // it higher than the real hop count: X-Forwarded-For is client-supplied.
+  // The keyless demo is meant to sit behind one hosting proxy, so it defaults
+  // to 1; an explicit TRUST_PROXY (including 0) always wins.
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY || (parseDemoOnly(process.env.DEMO_ONLY) ? '1' : '')),
+
+  // Serve only the free sandbox routes (see demoOnly.js).
+  demoOnly: parseDemoOnly(process.env.DEMO_ONLY),
+
   // 'json' for real deployments (log aggregators parse JSON lines
-  // directly); anything else pretty-prints for local dev readability.
-  logFormat: process.env.LOG_FORMAT || 'pretty',
+  // directly); anything else pretty-prints for local dev readability. Pretty
+  // runs in a worker thread that can keep a finished process from exiting,
+  // so production and the test script use json.
+  logFormat: process.env.LOG_FORMAT || (process.env.NODE_ENV === 'production' ? 'json' : 'pretty'),
   logLevel: process.env.LOG_LEVEL || 'info',
 
   maxQuestionLength: num(process.env.MAX_QUESTION_LENGTH, 2000),
@@ -100,6 +126,12 @@ export const config = Object.freeze({
       max: num(process.env.ANSWER_RATE_LIMIT_MAX, 60),
       windowMs: num(process.env.ANSWER_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+    // Routes anyone can call that read the chain through our RPC provider,
+    // which settlements depend on too.
+    read: Object.freeze({
+      max: num(process.env.READ_RATE_LIMIT_MAX, 120),
+      windowMs: num(process.env.READ_RATE_LIMIT_WINDOW_MS, 60_000),
+    }),
     // Sandbox mode is free (no real payment), so it needs its own — more
     // generous, but still real — limit rather than sharing the paid-flow
     // 'oracle' bucket, and rather than being unlimited.
@@ -111,10 +143,22 @@ export const config = Object.freeze({
       max: num(process.env.PUSH_RATE_LIMIT_MAX, 10),
       windowMs: num(process.env.PUSH_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+    faucet: Object.freeze({
+      max: num(process.env.FAUCET_RATE_LIMIT_MAX, 10),
+      windowMs: num(process.env.FAUCET_RATE_LIMIT_WINDOW_MS, 60 * 60 * 1000),
+    }),
     billing: Object.freeze({
       max: num(process.env.BILLING_RATE_LIMIT_MAX, 10),
       windowMs: num(process.env.BILLING_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+  }),
+
+  // Free test USDC for new users (faucet.js). FAUCET_ENABLED alone is not
+  // enough: see faucetAllowed() for the conditions that keep it off mainnet.
+  faucet: Object.freeze({
+    enabled: process.env.FAUCET_ENABLED === 'true',
+    amountStroops: parseFaucetAmount(process.env.FAUCET_AMOUNT_USDC),
+    dailyMax: num(process.env.FAUCET_DAILY_MAX, 200),
   }),
 
   vapid: Object.freeze({
@@ -179,3 +223,31 @@ export const config = Object.freeze({
     minTopupUsd: num(process.env.MIN_TOPUP_USD, 10),
   }),
 });
+
+export function parseTrustProxy(raw) {
+  if (raw === undefined || String(raw).trim() === '') return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 5) {
+    throw new Error(`TRUST_PROXY must be a whole number of proxy hops (0-5), got "${raw}"`);
+  }
+  return n;
+}
+
+export function parseFaucetAmount(raw) {
+  const text = raw === undefined || String(raw).trim() === '' ? '5' : String(raw).trim();
+  const match = /^(\d{1,4})(?:\.(\d{1,7}))?$/.exec(text);
+  const stroops = match ? BigInt(match[1]) * 10_000_000n + BigInt((match[2] || '').padEnd(7, '0')) : 0n;
+  if (stroops <= 0n || stroops > 1_000n * 10_000_000n) {
+    throw new Error(`FAUCET_AMOUNT_USDC must be a plain amount above 0 and at most 1000, got "${raw}"`);
+  }
+  return stroops;
+}
+
+// Refuses anything ambiguous: reading a typo as "off" would start the full
+// payment server where the operator asked for the demo.
+export function parseDemoOnly(raw) {
+  const v = String(raw ?? '').trim().toLowerCase();
+  if (v === 'true' || v === '1') return true;
+  if (v === '' || v === 'false' || v === '0') return false;
+  throw new Error(`DEMO_ONLY must be true or false, got "${raw}"`);
+}

@@ -2,43 +2,53 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Arbiter — Worker Leaderboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Arbiter — Verifier Leaderboard</title>
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#5b4cf0" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Arbiter" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <main class="app">
       <header>
-        <h1>Arbiter <span class="tag">worker leaderboard</span></h1>
+        <h1>Arbiter <span class="tag">leaderboard</span></h1>
         <p class="sub">
-          Public and no login required. Match ratio is this backend's own record, stated plainly
-          — stake is read live from the contract, so anyone can verify that part independently.
-          <a href="/index.html">Worker console →</a>
+          The people whose answers agree with the group most often.
+          <a href="/index.html">Answer questions and earn →</a>
+          <a href="/dashboard.html">Ask a question →</a>
         </p>
       </header>
 
       <section class="panel">
         <div class="row">
-          <div class="muted small">Ranked by accuracy, then answer count. Established workers only.</div>
-          <button id="btn-refresh" class="secondary">Refresh</button>
+          <div class="muted small">Ranked by accuracy, then by number of answers. You appear here after your first few answers.</div>
+          <button id="btn-refresh" class="secondary" type="button">Refresh</button>
         </div>
 
-        <table id="leaderboard-table" class="leaderboard-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Worker</th>
-              <th>Match ratio</th>
-              <th>Answers</th>
-              <th>Stake (verifiable on-chain)</th>
-            </tr>
-          </thead>
-          <tbody id="leaderboard-body">
-            <tr>
-              <td colspan="5" class="muted small">Loading…</td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="table-scroll">
+          <table aria-label="Leaderboard" id="leaderboard-table" class="leaderboard-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Verifier</th>
+                <th>Agreed</th>
+                <th>Answers</th>
+                <th>Stake</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboard-body">
+              <tr>
+                <td colspan="5" class="muted small">Loading…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
     </main>
 

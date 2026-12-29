@@ -43,3 +43,12 @@ test('claimJob: different job ids never contend with each other', async () => {
   assert.equal(await claimJob(a), true);
   assert.equal(await claimJob(b), true);
 });
+
+test('the same key with a different question or tier is a different request', async () => {
+  const key = `reused-${Date.now()}`;
+  const first = await issueChallengeIdempotent('question one', 'standard', null, key);
+  const other = await issueChallengeIdempotent('question two', 'standard', null, key);
+  const tier = await issueChallengeIdempotent('question one', 'priority', null, key);
+  assert.equal(new Set([first, other, tier].map((c) => c.questionId)).size, 3);
+  assert.equal(tier.tier, 'priority');
+});

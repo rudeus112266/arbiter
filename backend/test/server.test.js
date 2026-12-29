@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { Keypair, Transaction } from '@stellar/stellar-sdk';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-let nextPort = 4100 + Math.floor(Math.random() * 500); // avoid clashing with a locally-running dev server
+// Avoids a locally-running dev server, and 4190, which fetch() refuses as a "bad port".
+let nextPort = 4200 + Math.floor(Math.random() * 400);
 
 function startServer(extraEnv) {
   const port = nextPort++;
@@ -30,12 +31,13 @@ function startServer(extraEnv) {
       buf += chunk.toString();
       if (buf.includes('listening on')) {
         child.stdout.off('data', onData);
+        clearTimeout(startTimer); // or it kills a healthy server 10s in
         resolve();
       }
     };
     child.stdout.on('data', onData);
     child.on('exit', (code) => fail(new Error(`server exited early with code ${code}`)));
-    setTimeout(() => fail(new Error('server did not start in time')), 10_000);
+    const startTimer = setTimeout(() => fail(new Error('server did not start in time')), 10_000);
   });
 
   return { child, port, ready };
@@ -589,11 +591,10 @@ describe('/sponsor/* rate limiting', () => {
       });
       results.push(res.status);
     }
-    // The first two get past the rate limiter and fail with 500 (no
-    // PLATFORM_SECRET configured in this test environment) — what matters
-    // is the limiter fires exactly after the configured max, before ever
-    // reaching a 429.
-    assert.deepEqual(results, [500, 500, 429, 429]);
+    // The first two get past the rate limiter and are refused as an invalid
+    // address — what matters is that the limiter fires exactly after the
+    // configured max.
+    assert.deepEqual(results, [400, 400, 429, 429]);
   });
 });
 

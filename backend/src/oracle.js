@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { nextQuestionId, stashQuestion, getStashedQuestion, dropStashedQuestion } from './pendingQuestions.js';
 import { createJob, updateJob, getJob, claimJob } from './jobs.js';
 import { dispatchAndCollect, recordOutcome, getSmoothedOnlineWorkerCount } from './dispatch.js';
-import { reconcile, draftAnswer } from './reconcile.js';
+import { reconcile, draftAnswer, quorumReached, turnoutSufficient } from './reconcile.js';
 import { resolveQuestion, refundQuestion, getQuestionOnChain } from './stellarClient.js';
 import { resolveTier, listTiersForClient, stroopsToUsdc, priceForTier } from './pricing.js';
 import { incrementStat } from './stats.js';
@@ -9,6 +10,7 @@ import { recordPayerQuestion } from './payerIndex.js';
 import { notifyWorker } from './push.js';
 import { jobLogger } from './logger.js';
 import { store } from './store.js';
+import { trackWork } from './inflight.js';
 import { config } from './config.js';
 
 const IDEMPOTENCY_PREFIX = 'idempotency:';
@@ -72,7 +74,9 @@ export async function issueChallenge(questionText, tierKey, category) {
 export async function issueChallengeIdempotent(questionText, tierKey, category, idempotencyKey) {
   if (!idempotencyKey) return issueChallenge(questionText, tierKey, category);
 
-  const cacheKey = IDEMPOTENCY_PREFIX + idempotencyKey;
+  // The request is part of the key: a reused key must never return the quote
+  // for a different question.
+  const cacheKey = IDEMPOTENCY_PREFIX + createHash('sha256').update(JSON.stringify([idempotencyKey, questionText, tierKey, category])).digest('hex');
   const cached = await store.get(cacheKey);
   if (cached) return cached;
 
@@ -143,18 +147,19 @@ export async function startFulfillment(questionId, pending, tier, payerAddress) 
 
   if (payerAddress) await recordPayerQuestion(payerAddress, questionId);
 
-  fulfillOracleCall(questionId, pending, tier).catch((err) => {
-    // fulfillOracleCall is written to always settle the escrow before
-    // returning; this catch is a last-resort net so a bug there can't leave
-    // the job record stuck in 'awaiting_workers' forever.
-    jobLogger(questionId).error({ err }, 'fulfillment crashed unexpectedly');
-    updateJob(questionId, {
-      status: 'settled',
-      outcome: 'refund_pending_timeout',
-      reason: `internal error: ${err.message}`,
-      autoRefundAfterLedgers: config.timeoutLedgers,
-    }).catch(() => {});
-  });
+  trackWork(
+    fulfillOracleCall(questionId, pending, tier)
+      .catch(async (err) => {
+        // fulfillOracleCall is written to always settle the escrow before
+        // returning; this catch is a last-resort net so a bug there can't
+        // leave the job record stuck in 'awaiting_workers' forever. What it
+        // reports still comes from the chain, not from a guess.
+        jobLogger(questionId).error({ err }, 'fulfillment crashed unexpectedly');
+        const status = await readSettledStatus(questionId);
+        await updateJob(questionId, { status: 'settled', reason: 'internal error while settling this question', ...outcomeFor(status) });
+      })
+      .catch((err) => jobLogger(questionId).error({ err }, 'could not record the outcome of a crashed fulfillment')),
+  );
 
   return { jobId: questionId };
 }
@@ -188,13 +193,17 @@ async function fulfillOracleCall(questionId, pending, tier) {
 
   const result = await reconcile(pending.question, submissions, questionId);
 
-  const shouldResolve =
-    submissions.length > 0 && result.matchingWorkerIds.length > 0 && result.confidence >= config.minConfidence;
-
-  if (shouldResolve) {
+  const hasQuorum = quorumReached(result.matchingWorkerIds, tier.quorumSize);
+  if (hasQuorum && result.confidence >= config.minConfidence) {
     await settleResolved(questionId, submissions, result);
   } else {
-    await settleRefunded(questionId, submissions, result);
+    const reason = hasQuorum || submissions.length === 0 ? undefined : describeMissedQuorum(submissions, result, tier.quorumSize);
+    await settleRefunded(questionId, submissions, { ...result, reason }, {
+      // Too few answers to compare: nobody was shown right or wrong, so
+      // nobody's track record moves. Otherwise answering alone, unopposed,
+      // would be a free way to look like an established worker.
+      scoreWorkers: turnoutSufficient(submissions.length, tier.quorumSize),
+    });
   }
 }
 
@@ -214,7 +223,7 @@ async function fulfillInstant(questionId, pending) {
   const result = await draftAnswer(pending.question, questionId);
 
   if (result && result.consensus) {
-    await settleInstantResolved(questionId, result);
+    await settleResolved(questionId, [], result, { instant: true });
   } else {
     await settleRefunded(questionId, [], {
       consensus: null,
@@ -226,143 +235,177 @@ async function fulfillInstant(questionId, pending) {
   }
 }
 
-async function settleInstantResolved(questionId, result) {
-  try {
-    const { hash } = await resolveQuestion(questionId, [config.platformAddress], []);
-    await dropStashedQuestion(questionId);
-    await incrementStat('resolved');
-    await updateJob(questionId, {
-      status: 'settled',
-      outcome: 'resolved',
-      answer: result.consensus,
-      confidence: result.confidence,
-      reconciliationMethod: result.method,
-      totalAnswers: 0,
-      matchingWorkers: [],
-      slashedWorkers: [],
-      payoutTx: hash,
-      payoutModel: 'instant tier — no human worker involved, settled directly to the platform',
-    });
-  } catch (err) {
-    const onChainNow = await getQuestionOnChain(questionId).catch(() => null);
-    if (onChainNow && onChainNow.status === 'refunded') {
-      jobLogger(questionId).warn('instant tier lost the settlement race to a third-party refund_timeout()');
-      await incrementStat('refunded');
-      await updateJob(questionId, {
-        status: 'settled',
-        outcome: 'lost_race_to_timeout_refund',
-        reason: "a third party force-refunded via refund_timeout() before this backend's resolve() landed",
-        confidence: result.confidence,
-        reconciliationMethod: result.method,
-        totalAnswers: 0,
-      });
-      return;
-    }
+const SETTLEMENT_READS = 4;
 
-    jobLogger(questionId).error({ err }, 'instant tier resolve() failed, falling back to refund');
-    await settleRefunded(questionId, [], { ...result, reason: `on-chain resolve failed: ${err.message}` });
+const statusOnChain = (questionId) =>
+  getQuestionOnChain(questionId).then((q) => q?.status ?? null, () => null);
+
+/**
+ * The question's final on-chain status, or null if it can't be read. An
+ * admin call that timed out on our side may still be on its way to a ledger,
+ * so 'pending' and unreadable are looked at a few more times before being
+ * believed. Used only once there is nothing left to submit.
+ */
+async function readSettledStatus(questionId) {
+  let status = null;
+  for (let i = 0; i < SETTLEMENT_READS; i += 1) {
+    if (i > 0) await new Promise((r) => setTimeout(r, config.settlementRecheckMs));
+    status = await statusOnChain(questionId);
+    if (status === 'resolved' || status === 'refunded') break;
+  }
+  return status;
+}
+
+/** Job fields for what the chain says happened, when no transaction hash is known. */
+export function outcomeFor(status) {
+  if (status === 'resolved') return { outcome: 'resolved', payoutTx: null };
+  if (status === 'refunded') return { outcome: 'refunded', refundTx: null };
+  if (status === 'pending') {
+    // Still in escrow. This is exactly what the contract's permissionless
+    // refund_timeout() exists for: once TIMEOUT_LEDGERS pass, anyone —
+    // including the payer's own client — can force the refund.
+    return { outcome: 'refund_pending_timeout', refundTx: null, autoRefundAfterLedgers: config.timeoutLedgers };
+  }
+  return { outcome: 'settlement_unconfirmed', autoRefundAfterLedgers: config.timeoutLedgers };
+}
+
+/** Bookkeeping after the money has moved: a failure here is logged, never
+ * allowed to change (or re-attempt) the settlement it describes. */
+async function bookkeep(questionId, steps) {
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (err) {
+      jobLogger(questionId).error({ err }, 'post-settlement bookkeeping failed');
+    }
   }
 }
 
-async function settleResolved(questionId, submissions, result) {
+/**
+ * Pays the winners, then reports. The instant tier passes no submissions:
+ * its only "winner" is the platform address itself (see fulfillInstant).
+ */
+async function settleResolved(questionId, submissions, result, { instant = false } = {}) {
+  const winners = instant ? [config.platformAddress] : result.matchingWorkerIds;
+  const matchingSet = new Set(result.matchingWorkerIds);
+  const losers = submissions.map((s) => s.workerId).filter((id) => !matchingSet.has(id));
+
+  let hash;
   try {
-    const matchingSet = new Set(result.matchingWorkerIds);
-    const losingWorkerIds = submissions.map((s) => s.workerId).filter((id) => !matchingSet.has(id));
-
-    const { hash } = await resolveQuestion(questionId, result.matchingWorkerIds, losingWorkerIds);
-    await recordReputationOutcomes(submissions, result.matchingWorkerIds);
-    await dropStashedQuestion(questionId);
-    await incrementStat('resolved');
-
-    // Proactive "you got paid" push — a worker who answers once and closes
-    // the tab has no other way to learn they were credited (the console
-    // only shows it on the next visit/poll). notifyWorker() never throws,
-    // so a failed notification can never put settlement itself at risk.
-    for (const workerId of result.matchingWorkerIds) {
-      notifyWorker(workerId, {
-        title: 'You got paid on Arbiter',
-        body: 'Your answer matched consensus — the payout is credited and ready to withdraw.',
-        questionId: questionId.toString(),
-        type: 'credited',
-      }).catch(() => {});
-    }
-    await updateJob(questionId, {
-      status: 'settled',
-      outcome: 'resolved',
-      answer: result.consensus,
-      confidence: result.confidence,
-      reconciliationMethod: result.method,
-      totalAnswers: submissions.length,
-      matchingWorkers: result.matchingWorkerIds,
-      slashedWorkers: losingWorkerIds,
-      payoutTx: hash,
-      payoutModel: 'accrued-balance — matching workers were credited on-chain and withdraw() at their own discretion',
-    });
+    ({ hash } = await resolveQuestion(questionId, winners, losers));
   } catch (err) {
     // Don't guess at *why* resolve() failed by string-matching an opaque
-    // XDR error — check the definitive source of truth instead. If the
-    // question is already 'refunded' on-chain, a third party (most
-    // plausibly the payer) won the race against us via the permissionless
-    // refund_timeout() escape hatch. That's an inherent tension of that
-    // fail-safe (see the round-2 pressure-test writeup), not a bug — tag it
-    // distinctly instead of burying it in generic "resolve failed" logs, so
-    // operators can see how often it actually happens in practice.
-    const onChainNow = await getQuestionOnChain(questionId).catch(() => null);
-    if (onChainNow && onChainNow.status === 'refunded') {
-      jobLogger(questionId).warn('lost the settlement race to a third-party refund_timeout()');
-      await recordReputationOutcomes(submissions, []);
-      await incrementStat('refunded');
-      await updateJob(questionId, {
-        status: 'settled',
-        outcome: 'lost_race_to_timeout_refund',
-        reason: "a third party (possibly the payer) force-refunded via refund_timeout() before this backend's resolve() landed",
-        confidence: result.confidence,
-        reconciliationMethod: result.method,
-        totalAnswers: submissions.length,
-      });
-      return;
+    // XDR error — check the definitive source of truth instead.
+    const status = await statusOnChain(questionId);
+    if (status === 'refunded') {
+      // A third party (most plausibly the payer) won the race against us
+      // via the permissionless refund_timeout() escape hatch. That's an
+      // inherent tension of that fail-safe, not a bug — tag it distinctly
+      // so operators can see how often it actually happens in practice.
+      return reportLostRace(questionId, submissions, result);
     }
-
-    // Reconciliation succeeded but the on-chain resolve() call failed for
-    // some other reason (e.g. RPC hiccup). Fail closed: fall back to
-    // attempting a refund rather than leaving the job — and the payer's
-    // money — stuck mid-flight.
-    jobLogger(questionId).error({ err }, 'resolve() failed, falling back to refund');
-    await settleRefunded(questionId, submissions, { ...result, reason: `on-chain resolve failed: ${err.message}` });
+    if (status !== 'resolved') {
+      // Not paid out as far as we can tell. Fail closed: attempt a refund
+      // rather than leaving the payer's money stuck mid-flight. That is safe
+      // even if the resolve() lands meanwhile — the contract settles a
+      // question once and rejects whichever call comes second.
+      jobLogger(questionId).error({ err, status }, 'resolve() failed, falling back to refund');
+      return settleRefunded(questionId, submissions, { ...result, reason: 'the on-chain payout failed' }, { attemptedResolve: { losers, instant } });
+    }
+    jobLogger(questionId).warn({ err }, 'resolve() reported a failure but had landed on-chain');
+    hash = null;
   }
+  await reportResolved(questionId, submissions, result, { hash, losers, instant });
 }
 
-async function settleRefunded(questionId, submissions, result) {
-  const hash = await refundQuestion(questionId)
-    .then((r) => r.hash)
-    .catch((err) => {
-      // Even the admin refund() call failed. This is exactly what the
-      // contract's permissionless refund_timeout() escape hatch exists
-      // for: once TIMEOUT_LEDGERS pass, anyone — including the payer's own
-      // client — can force the refund without this backend's cooperation.
-      jobLogger(questionId).error(
-        { err },
-        "refund() ALSO failed — payer can fall back to refund_timeout()",
-      );
-      return null;
-    });
-
-  await recordReputationOutcomes(submissions, result.matchingWorkerIds || []);
-  if (hash) {
-    await dropStashedQuestion(questionId);
-    await incrementStat('refunded');
-  }
-
+async function reportResolved(questionId, submissions, result, { hash, losers, instant }) {
   await updateJob(questionId, {
     status: 'settled',
-    outcome: hash ? 'refunded' : 'refund_pending_timeout',
-    reason: result.reason || describeRefundReason(result),
+    outcome: 'resolved',
+    answer: result.consensus,
     confidence: result.confidence,
     reconciliationMethod: result.method,
     totalAnswers: submissions.length,
-    refundTx: hash,
-    ...(hash ? {} : { autoRefundAfterLedgers: config.timeoutLedgers }),
+    matchingWorkers: result.matchingWorkerIds,
+    slashedWorkers: losers,
+    payoutTx: hash,
+    payoutModel: instant
+      ? 'instant tier — no human worker involved, settled directly to the platform'
+      : 'accrued-balance — matching workers were credited on-chain and withdraw() at their own discretion',
   });
+  // Proactive "you got paid" push — a worker who answers once and closes
+  // the tab has no other way to learn they were credited (the console
+  // only shows it on the next visit/poll).
+  for (const workerId of result.matchingWorkerIds) {
+    notifyWorker(workerId, {
+      title: 'You got paid on Arbiter',
+      body: 'Your answer matched consensus — the payout is credited and ready to withdraw.',
+      questionId: questionId.toString(),
+      type: 'credited',
+    }).catch(() => {});
+  }
+  await bookkeep(questionId, [
+    () => recordReputationOutcomes(submissions, result.matchingWorkerIds),
+    () => dropStashedQuestion(questionId),
+    () => incrementStat('resolved'),
+  ]);
+}
+
+async function reportLostRace(questionId, submissions, result) {
+  jobLogger(questionId).warn('lost the settlement race to a third-party refund_timeout()');
+  await updateJob(questionId, {
+    status: 'settled',
+    outcome: 'lost_race_to_timeout_refund',
+    reason: "a third party (possibly the payer) force-refunded via refund_timeout() before this backend's resolve() landed",
+    confidence: result.confidence,
+    reconciliationMethod: result.method,
+    totalAnswers: submissions.length,
+  });
+  await bookkeep(questionId, [
+    () => recordReputationOutcomes(submissions, []),
+    () => dropStashedQuestion(questionId),
+    () => incrementStat('refunded'),
+  ]);
+}
+
+/** `attemptedResolve` is set when a resolve() for this question was already
+ * sent and its result lost, so it may still win over this refund. */
+async function settleRefunded(questionId, submissions, result, { scoreWorkers = true, attemptedResolve = null } = {}) {
+  let settlement;
+  try {
+    const { hash } = await refundQuestion(questionId);
+    settlement = { outcome: 'refunded', refundTx: hash };
+  } catch (err) {
+    const status = await readSettledStatus(questionId);
+    jobLogger(questionId).error({ err, status }, 'refund() reported a failure');
+    if (status === 'resolved' && attemptedResolve) {
+      return reportResolved(questionId, submissions, result, { hash: null, ...attemptedResolve });
+    }
+    settlement = outcomeFor(status);
+  }
+
+  const reason = settlement.outcome === 'settlement_unconfirmed'
+    ? 'the settlement could not be confirmed on-chain yet'
+    : result.reason || describeRefundReason(result);
+  await updateJob(questionId, {
+    status: 'settled',
+    reason,
+    confidence: result.confidence,
+    reconciliationMethod: result.method,
+    totalAnswers: submissions.length,
+    ...settlement,
+  });
+  await bookkeep(questionId, [
+    () => scoreWorkers && recordReputationOutcomes(submissions, result.matchingWorkerIds || []),
+    ...(settlement.outcome === 'refunded' ? [() => dropStashedQuestion(questionId), () => incrementStat('refunded')] : []),
+  ]);
+}
+
+function describeMissedQuorum(submissions, result, quorumSize) {
+  const answered = submissions.length;
+  return turnoutSufficient(answered, quorumSize)
+    ? `only ${result.matchingWorkerIds.length} of ${quorumSize} verifiers agreed`
+    : `only ${answered} of ${quorumSize} verifiers answered in time`;
 }
 
 function describeRefundReason(result) {

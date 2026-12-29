@@ -17,11 +17,18 @@
  * anchor's actual behavior end to end.
  */
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000';
+import { BACKEND_URL } from './backendUrl.js';
+import { messageOf } from './errors.js';
+import { serverConfig } from './serverConfig.js';
+import { setStatus, sentence } from './ui.js';
 const POLL_INTERVAL_MS = 3000;
 const POLL_TIMEOUT_MS = 5 * 60 * 1000;
 
 async function getAnchorConfig() {
+  // Asked only when the server says it has one: a 503 on every visit would
+  // put an error in everybody's console.
+  const { anchorEnabled } = await serverConfig.loadConfig();
+  if (anchorEnabled !== true) return null;
   const res = await fetch(`${BACKEND_URL}/anchor/config`);
   if (res.status === 503) return null; // no anchor configured on this backend
   if (!res.ok) throw new Error(`failed to load anchor config (${res.status})`);
@@ -120,7 +127,7 @@ export function initBankWithdraw({ button, status, getAddress, getWallet, getArb
 
   button.addEventListener('click', async () => {
     button.disabled = true;
-    status.textContent = '';
+    setStatus(status, '');
     try {
       const anchorConfig = await ensureAnchorConfig();
       if (!anchorConfig) throw new Error('no fiat anchor is configured on this backend');
@@ -133,6 +140,9 @@ export function initBankWithdraw({ button, status, getAddress, getWallet, getArb
 
       status.textContent = 'Opening the anchor\'s withdrawal form…';
       const { url, id } = await startInteractiveWithdraw(anchorConfig, jwt, address, assetCode);
+      // The address comes from a third party; a javascript: URL would run
+      // with access to this page, wallet key included.
+      if (!/^https:\/\//i.test(url)) throw new Error('the anchor sent an unsafe form address');
       window.open(url, 'arbiter-anchor-withdraw', 'width=480,height=720');
 
       status.textContent = 'Waiting for you to finish the anchor\'s form…';
@@ -168,7 +178,7 @@ export function initBankWithdraw({ button, status, getAddress, getWallet, getArb
         status.textContent = `Anchor reported: ${transaction.status}`;
       }
     } catch (err) {
-      status.textContent = `Bank withdrawal failed: ${err.message}`;
+      setStatus(status, sentence(`bank withdrawal failed: ${messageOf(err)}`), 'error');
     } finally {
       button.disabled = false;
     }

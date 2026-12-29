@@ -2,19 +2,28 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Arbiter — Admin Console</title>
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#5b4cf0" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Arbiter" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <section id="panel-login" class="panel" style="max-width: 420px; margin: 3rem auto">
+    <section id="panel-login" class="panel admin-login">
       <h2>Admin console</h2>
       <p class="muted small">Paste the operator token (ADMIN_TOKEN on the backend) to continue.</p>
-      <div class="row">
-        <input id="admin-token-input" type="password" placeholder="Admin token" style="flex: 1; padding: 0.5rem 0.7rem; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--fg)" />
-        <button id="btn-admin-login">Enter</button>
-      </div>
-      <p id="admin-login-status" class="muted small"></p>
+      <form id="admin-login-form" class="stack">
+        <label for="admin-token-input">Admin token</label>
+        <input id="admin-token-input" type="password" autocomplete="off" required />
+        <button id="btn-admin-login" type="submit">Enter</button>
+      </form>
+      <p id="admin-login-status" class="status" role="status"></p>
     </section>
 
     <div id="admin-shell" class="admin-shell hidden">
@@ -50,6 +59,7 @@
       </nav>
 
       <main class="admin-content">
+        <p id="admin-view-status" class="status" role="status"></p>
         <section id="view-overview" class="admin-view">
           <h2>Overview</h2>
           <div class="admin-stat-grid">
@@ -79,36 +89,36 @@
         <section id="view-transactions" class="admin-view">
           <h2>Transactions</h2>
           <div class="panel">
-            <table class="leaderboard-table">
+            <div class="table-scroll"><table class="leaderboard-table">
               <thead>
                 <tr><th>Question</th><th>Payer</th><th>Amount</th><th>Status</th><th>Outcome</th><th>Created</th></tr>
               </thead>
               <tbody id="tx-body"><tr><td colspan="6" class="muted small">Loading…</td></tr></tbody>
-            </table>
+            </table></div>
           </div>
         </section>
 
         <section id="view-workers" class="admin-view">
           <h2>Workers</h2>
           <div class="panel">
-            <table class="leaderboard-table">
+            <div class="table-scroll"><table class="leaderboard-table">
               <thead>
                 <tr><th>Worker</th><th>Match ratio</th><th>Answers</th><th>Established</th><th>Stake</th><th>Owed</th></tr>
               </thead>
               <tbody id="workers-body"><tr><td colspan="6" class="muted small">Loading…</td></tr></tbody>
-            </table>
+            </table></div>
           </div>
         </section>
 
         <section id="view-payers" class="admin-view">
           <h2>Payers</h2>
           <div class="panel">
-            <table class="leaderboard-table">
+            <div class="table-scroll"><table class="leaderboard-table">
               <thead>
                 <tr><th>Payer</th><th>Total spend</th><th>Tracked</th><th>Settled</th><th>Success rate</th></tr>
               </thead>
               <tbody id="payers-body"><tr><td colspan="5" class="muted small">Loading…</td></tr></tbody>
-            </table>
+            </table></div>
           </div>
         </section>
 
@@ -136,10 +146,10 @@
               configured anchor — this backend never queries an anchor for another address's
               status (SEP-10 means only that address's own signature can). Not a live query.
             </p>
-            <table class="leaderboard-table">
+            <div class="table-scroll"><table class="leaderboard-table">
               <thead><tr><th>Address</th><th>Status</th><th>Tier</th><th>Reported</th></tr></thead>
               <tbody id="kyc-body"><tr><td colspan="4" class="muted small">Loading…</td></tr></tbody>
-            </table>
+            </table></div>
           </div>
         </section>
 
@@ -147,10 +157,10 @@
           <h2>Bank Payouts</h2>
           <div class="panel">
             <p class="muted small">Self-reported SEP-24 withdrawal history — same caveat as KYC &amp; Tiers above.</p>
-            <table class="leaderboard-table">
+            <div class="table-scroll"><table class="leaderboard-table">
               <thead><tr><th>Address</th><th>Amount</th><th>Status</th><th>Reported</th></tr></thead>
               <tbody id="payouts-body"><tr><td colspan="4" class="muted small">Loading…</td></tr></tbody>
-            </table>
+            </table></div>
           </div>
         </section>
 
@@ -163,12 +173,12 @@
           <h2>Fraud &amp; Trust</h2>
           <div class="panel">
             <p class="muted small">Workers below the minimum match ratio once established — candidates for review.</p>
-            <table class="leaderboard-table">
+            <div class="table-scroll"><table class="leaderboard-table">
               <thead>
                 <tr><th>Worker</th><th>Match ratio</th><th>Answers</th><th>Stake</th></tr>
               </thead>
               <tbody id="fraud-body"><tr><td colspan="4" class="muted small">Loading…</td></tr></tbody>
-            </table>
+            </table></div>
           </div>
         </section>
       </main>
