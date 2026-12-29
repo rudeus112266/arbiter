@@ -5,11 +5,17 @@
  * or if the job hasn't settled within maxPolls (~60s by default: the backend
  * may retry a slow draft for ~45s before falling back).
  */
-export async function askSandbox(question, { base = '', fetchFn = fetch, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)), onProgress = () => {}, maxPolls = 120, pollMs = 500 } = {}) {
+export async function askSandbox(question, { base = '', fetchFn = fetch, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)), onProgress = () => {}, maxPolls = 120, pollMs = 500, requestTimeoutMs = 20_000 } = {}) {
   const q = String(question || '').trim();
   if (!q) throw new Error('type a question first');
 
-  const res = await fetchFn(`${base}/oracle/sandbox`, {
+  // A server that accepts the connection and then says nothing must not leave
+  // the page on "Working…" for good.
+  const request = (path, init) => fetchFn(`${base}${path}`, { ...init, signal: AbortSignal.timeout(requestTimeoutMs) }).catch((err) => {
+    throw err?.name === 'TimeoutError' ? new Error('the server is taking too long to answer. Please try again') : err;
+  });
+
+  const res = await request('/oracle/sandbox', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question: q }),
@@ -22,7 +28,7 @@ export async function askSandbox(question, { base = '', fetchFn = fetch, sleepFn
   if (typeof statusUrl !== 'string' || !statusUrl.startsWith('/oracle/')) throw new Error('unexpected response from the sandbox');
 
   for (let i = 0; i < maxPolls; i += 1) {
-    const pollRes = await fetchFn(`${base}${statusUrl}`);
+    const pollRes = await request(statusUrl);
     const job = await pollRes.json().catch(() => null);
     if (!pollRes.ok) throw new Error(job?.error || `status check failed (${pollRes.status})`);
     if (!job) throw new Error('unexpected response from the sandbox');

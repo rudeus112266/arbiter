@@ -55,3 +55,10 @@ test('a non-JSON error page gives a readable error, not a SyntaxError', async ()
   const f = fakeFetch([json(202, { statusUrl: '/oracle/j' }), html]);
   await assert.rejects(() => askSandbox('q', { fetchFn: f.fn, sleepFn: noSleep }), /status check failed \(502\)/);
 });
+
+test('a server that never answers ends in an error the user can act on', async () => {
+  const silent = (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  const keepAlive = setTimeout(() => {}, 5_000); // AbortSignal.timeout does not hold node open
+  await assert.rejects(() => askSandbox('q', { fetchFn: silent, requestTimeoutMs: 10 }), /taking too long.*try again/);
+  clearTimeout(keepAlive);
+});
