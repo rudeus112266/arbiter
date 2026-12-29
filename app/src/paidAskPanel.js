@@ -1,6 +1,7 @@
 import { createPaidAsk, describeOutcome } from './paidAsk.js';
 import { messageOf } from './errors.js';
 import { serverConfig } from './serverConfig.js';
+import { setStatus, sentence } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const usdc = (amount) => `${Number(amount)} USDC`;
@@ -10,6 +11,7 @@ const TIER_TEXT = {
   express: 'needs 2 of 2 people to agree',
   priority: 'needs 3 of 5 people to agree',
 };
+const PEOPLE_NEEDED = { instant: 0, standard: 2, express: 2, priority: 3 };
 
 /**
  * The paid ask panel on the buyer dashboard. The price is always shown and
@@ -19,7 +21,7 @@ const TIER_TEXT = {
 export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) {
   const el = {
     form: $('paid-form'), question: $('paid-question'), tier: $('paid-tier'), quoteBtn: $('paid-quote'),
-    people: $('paid-people'), confirm: $('paid-confirm'), price: $('paid-price'), pay: $('paid-pay'), cancel: $('paid-cancel'),
+    people: $('paid-people'), confirm: $('paid-confirm'), price: $('paid-price'), refundRule: $('paid-refund-rule'), pay: $('paid-pay'), cancel: $('paid-cancel'),
     resume: $('paid-resume'), resumeText: $('paid-resume-text'), resumeBtn: $('paid-resume-btn'),
     status: $('paid-status'), result: $('paid-result'), title: $('paid-result-title'), answer: $('paid-answer'), detail: $('paid-detail'),
   };
@@ -36,7 +38,7 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
   let quoted = null;
   let busy = false;
 
-  const status = (text) => { el.status.textContent = text; };
+  const status = (text, kind) => setStatus(el.status, text, kind);
   const show = (node, visible) => node.classList.toggle('hidden', !visible);
 
   function render() {
@@ -58,7 +60,7 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
     try {
       await fn();
     } catch (err) {
-      status(messageOf(err));
+      status(sentence(messageOf(err)), 'error');
     } finally {
       busy = false;
       render();
@@ -87,6 +89,9 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
       const [q] = await Promise.all([ask.quote(el.question.value, el.tier.value, { expectedContractId }), showPeople()]);
       quoted = q;
       el.price.textContent = `${usdc(quoted.amount)} (test money)`;
+      el.refundRule.textContent = q.tier === 'instant'
+        ? 'An AI writes the answer and no person checks it. You get a full refund if it cannot write one.'
+        : 'You get a full refund if people do not agree on an answer.';
       el.pay.textContent = `Pay ${usdc(quoted.amount)}`;
       status(quoted.surgeMultiplier > 1 ? 'The price is higher than usual because few people are online.' : '');
     }).then(() => { if (quoted) el.pay.focus(); });
@@ -124,6 +129,8 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
     if (job) showJob(address, job);
   }));
 
+  el.tier.addEventListener('change', showPeople);
+
   async function loadOptions() {
     showPeople();
     const config = await serverConfig.loadConfig();
@@ -145,9 +152,10 @@ export function initPaidAskPanel({ session, backendUrl, onSettled = () => {} }) 
   async function showPeople() {
     const stats = await fetch(`${backendUrl}/stats`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const n = stats?.onlineWorkers;
-    if (typeof n !== 'number') el.people.textContent = '';
-    else if (n >= 2) el.people.textContent = `${n} people are online to answer.`;
-    else el.people.textContent = `${n === 1 ? 'Only 1 person is' : 'Nobody is'} online to answer right now, so a paid question will most likely be refunded.`;
+    const needed = PEOPLE_NEEDED[el.tier.value] ?? 2;
+    if (typeof n !== 'number' || needed === 0) el.people.textContent = '';
+    else if (n >= needed) el.people.textContent = `${n} people are online to answer.`;
+    else el.people.textContent = `${n === 0 ? 'Nobody is' : n === 1 ? 'Only 1 person is' : `Only ${n} people are`} online to answer right now, so this question will most likely be refunded.`;
   }
 
   /** Call after login, logout and wallet changes. */
