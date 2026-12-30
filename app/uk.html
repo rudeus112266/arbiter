@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Arbiter — Check every case before you sign</title>
+    <meta name="description" content="Paste your grounds. See which UK cases exist, whether the citation is right, and where the quoted words are." />
+    <meta name="theme-color" content="#5b4cf0" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/check.css" />
+  </head>
+  <body>
+    <main class="app bet uk">
+      <header>
+        <p class="brand">Arbiter</p>
+        <h1>Check every case before you sign.</h1>
+        <p class="lede">Paste the citations and quotes from your grounds. We open each judgment and show you what it says.</p>
+      </header>
+
+      <form id="form">
+        <label for="draft" class="visually-hidden">Your citations and quotes</label>
+        <textarea id="draft" rows="7" maxlength="6000" placeholder="Paste citations and quotes. Leave out client details."></textarea>
+        <div class="actions">
+          <button id="go" type="submit">Check it</button>
+          <button id="example" type="button" class="secondary">Show me an example</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </form>
+
+      <section id="results" aria-label="Results"></section>
+      <div id="record" class="actions hidden"><button id="print" type="button" class="secondary">Print or save this record</button></div>
+
+      <footer class="muted small">
+        <p><strong>This is a demo, not legal advice.</strong> It does not replace reading the case.</p>
+        <p>We check that a case exists at the citation, its name, and the quoted words. <strong>We do not check that it supports your point, or that it is still good law.</strong></p>
+        <p>We use the National Archives’ Find Case Law and the Upper Tribunal’s published decisions. Many judgments are in neither, so “can’t confirm” does not mean a case is false.</p>
+        <p>Your text is not stored. Only the citation goes to those sites. Contains public sector information licensed under the Open Justice Licence and the Open Government Licence.</p>
+      </footer>
+    </main>
+    <script type="module" src="/src/uk.js"></script>
+  </body>
+</html>

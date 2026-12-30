@@ -1,0 +1,41 @@
+import { test, expect } from './fixtures.mjs';
+
+const item = (over) => ({ citation: '[2016] UKSC 60', also: [], name: 'A v B', status: 'match', headline: 'This case exists', source: { name: 'A v B', url: 'https://example.test/' }, quotes: [], ...over });
+
+test('the example: a clear answer for each case, a dated record, and no claim about support', async ({ page }) => {
+  await page.goto('/uk.html');
+  let sent;
+  await page.route('**/uk/check', (r) => {
+    sent = r.request().postDataJSON().text;
+    return r.fulfill({ json: { checkedAt: '2026-12-30T10:00:00Z', skipped: 0, unattributedQuotes: 1, cases: [
+      item({ quotes: [{ quote: 'x', status: 'match', para: '46', note: 'In the judgment, word for word', passage: { before: 'a ', words: 'x', after: ' <img src=x>' } }], also: ['[2016] 1 WLR 4799'] }),
+      item({ status: 'mismatch', headline: 'This citation belongs to a different case: C v D' }),
+      item({ status: 'unknown', headline: 'Not found in the public archive', source: null }),
+    ] } });
+  });
+  await expect(page.getByRole('button', { name: 'Print or save this record' })).toBeHidden();
+  await page.getByRole('button', { name: 'Show me an example' }).click();
+  await expect(page.getByRole('status')).toContainText('3 cases: 1 confirmed, 1 did not match, 1 not confirmed. Checked 30 December 2026');
+  await expect(page.getByRole('status')).toContainText('1 quote not checked');
+  expect(sent).toContain('El Gendi');
+  const cards = page.getByRole('article');
+  await expect(cards.nth(0)).toContainText('paragraph 46');
+  await expect(cards.nth(0)).toContainText('Not checked: [2016] 1 WLR 4799');
+  await expect(cards.nth(1)).toContainText('The source doesn’t match');
+  await expect(cards.nth(2)).toContainText('We can’t confirm this');
+  await expect(cards.nth(0)).toContainText('That is for you to read and decide');
+  await expect(page.getByText('That is for you')).toHaveCount(1);
+  await expect(page.locator('#results img')).toHaveCount(0);
+  await expect(page.getByText('$50')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Print or save this record' })).toBeVisible();
+});
+
+test('when the archives are down, nothing is confirmed or accused', async ({ page }) => {
+  await page.goto('/uk.html');
+  await page.getByRole('button', { name: 'Check it' }).click();
+  await expect(page.getByRole('status')).toHaveText('Paste some citations first.');
+  await page.getByLabel('Your citations').fill('Hesham Ali v SSHD [2016] UKSC 60');
+  await page.getByRole('button', { name: 'Check it' }).click();
+  await expect(page.getByRole('article')).toContainText('did not answer');
+  await expect(page.getByText('Confirmed', { exact: true })).toHaveCount(0);
+});

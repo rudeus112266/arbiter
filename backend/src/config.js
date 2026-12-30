@@ -166,6 +166,10 @@ export const config = Object.freeze({
   }),
 
   // Published US court opinions (caselaw.js).
+  ukCases: Object.freeze({
+    archiveUrl: process.env.UK_ARCHIVE_URL || 'https://caselaw.nationalarchives.gov.uk',
+    tribunalUrl: process.env.UK_TRIBUNAL_URL || 'https://tribunalsdecisions.service.gov.uk',
+  }),
   caselaw: Object.freeze({ baseUrl: process.env.CASELAW_BASE_URL || 'https://static.case.law' }),
 
   vapid: Object.freeze({

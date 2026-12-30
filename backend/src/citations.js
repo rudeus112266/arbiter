@@ -234,7 +234,7 @@ export function closestPassage(quote, text) {
   return { score: best.score / want.length, start: hay[best.at].i, end: hay[best.at + n - 1].end };
 }
 
-function passage(text, { start, end }, around = 160) {
+export function passage(text, { start, end }, around = 160) {
   let a = Math.max(0, start - around);
   let b = Math.min(text.length, end + around);
   while (a > 0 && /\S/.test(text[a - 1])) a -= 1;

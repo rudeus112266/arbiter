@@ -76,6 +76,8 @@ export default async function globalSetup() {
         HORIZON_URL: UNREACHABLE,
         SOROBAN_RPC_URL: UNREACHABLE,
         CASELAW_BASE_URL: UNREACHABLE,
+        UK_ARCHIVE_URL: UNREACHABLE,
+        UK_TRIBUNAL_URL: UNREACHABLE,
         // Every test shares one IP.
         SANDBOX_RATE_LIMIT_MAX: '1000',
         PUSH_RATE_LIMIT_MAX: '1000',
