@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { loadOverruled, findOverruled, describeOverruled } from './overruled.js';
 
 /**
  * Reads legal citations out of a draft and judges each one against the
@@ -7,9 +8,11 @@ import { readFileSync } from 'node:fs';
  * Money stands behind a 'backed' verdict, so every doubt goes the other way:
  *   broken   — the source contradicts the draft
  *   declined — not checkable, or not clean enough to put money on
- *   backed   — case, name, year and every quoted word were found
+ *   backed   — case, name, year and every quoted word were found, and the case
+ *              is not listed as overruled
  */
 const REPORTERS = JSON.parse(readFileSync(new URL('./data/reporters.json', import.meta.url), 'utf8'));
+const OVERRULED = loadOverruled();
 const reporterKey = (s) => s.replace(/\s/g, '').replace(/[’‘]/g, "'").toLowerCase();
 
 const NAME = String.raw`[\p{Lu}\d][\p{L}\d.'’&,/\- ]{0,120}?`;
@@ -66,7 +69,16 @@ export function findCitations(text) {
     });
     volumes.lastIndex = end;
   }
-  return found;
+  return found.map((c, i) => ({ ...c, saidOverruled: saysOverruled(text.slice(Math.max(0, c.start - 80), c.start), text.slice(c.end, Math.min(c.end + 200, found[i + 1]?.start ?? Infinity))) }));
+}
+
+/** Does the draft itself call the case overruled: "overruling Plessy v. …", or
+ * "…, 163 U.S. 537 (1896), overruled by …"? */
+function saysOverruled(before, after) {
+  if (/\boverrul(?:ed|ing|es)\s+(?:in part\s+)?$/i.test(before) && !/\b(?:not|never|without)\s+(?:\w+\s+)?overrul\w+\s+(?:in part\s+)?$/i.test(before)) return true;
+  const rest = after.split(/[.;]\s+[A-Z“"]/)[0];
+  const m = /^[\s,(]*overruled\b|\b(?:was|were|is|been|since|later|now)\s+(?:\w+\s+)?overruled\b|\bno longer good law\b/i.exec(rest);
+  return Boolean(m) && !/\b(?:not|never|nor|if|whether|unless)\b|n[’']t\b/i.test(rest.slice(0, m.index + m[0].length));
 }
 
 const JOINING = new Set(['of', 'the', 'and', '&', 'for', 'ex', 'rel.', 'rel', 'de', 'la', 'du', 'von', 'van', 'et', 'al.', 'in', 'on', 'to', 'at']);
@@ -280,7 +292,7 @@ export function checkQuote(quote, opinionCase, separateOpinion) {
 
 // ---- the verdict -----------------------------------------------------
 
-export async function checkCitation(cite, archive) {
+export async function checkCitation(cite, archive, overruled = OVERRULED) {
   const checks = [];
   const label = `${cite.volume} ${cite.reporter} ${cite.page}`;
   const result = (verdict, headline, extra = {}) => ({ verdict, headline, citation: label, name: cite.name, year: cite.year, checks, quotes: [], ...extra });
@@ -332,6 +344,23 @@ export async function checkCitation(cite, archive) {
   const listed = (entry.citations || []).map((c) => reporterKey(c.cite));
   for (const other of cite.parallels) if (!listed.includes(reporterKey(other))) doubt(`The archive does not list ${other} for this case`);
 
+  const usCites = [label, ...(entry.citations || []).map((c) => c.cite)].filter((c) => /^\d+ U\. ?S\. \d+$/.test(c));
+  let gone = null;
+  if (usCites.length && !overruled) doubt('We could not read our list of overruled cases');
+  else if (usCites.length) {
+    const listed = findOverruled(overruled, usCites);
+    const isIt = listed && (starting.length === 1 || listed.names.some((n) => partiesFound(n.split(' v. '), entry) > 0));
+    if (isIt) {
+      gone = describeOverruled(listed);
+      if (cite.saidOverruled) pass(`${gone.headline}. Your draft says it was overruled`);
+      else fail(gone.headline);
+      for (const note of gone.notes) fail(note);
+      verdict = 'declined';
+      headline = gone.headline;
+    } else if (listed) doubt(`${listed.names[0]}, which starts on the same page, is listed as overruled. We cannot tell the two apart`);
+    else pass('Not on our list of overruled cases. That does not prove it is still good law');
+  }
+
   let quotes = [];
   if (cite.quotes.length) {
     const full = await archive.opinion(slug, cite.volume, entry);
@@ -340,5 +369,5 @@ export async function checkCitation(cite, archive) {
     if (worst?.status === 'broken') { verdict = 'broken'; headline = /did not say/.test(worst.note) ? 'Real case, but the court did not say this' : 'Real case, but the quote is not in it'; }
     else if (worst && verdict === 'backed') { verdict = 'declined'; headline = 'Real case, but check the quote'; }
   }
-  return result(verdict, headline || (quotes.length ? 'Real case, real words' : 'This case is real'), { actual, quotes });
+  return result(verdict, headline || (quotes.length ? 'Real case, real words' : 'This case is real'), { actual, quotes, overruled: Boolean(gone) });
 }
