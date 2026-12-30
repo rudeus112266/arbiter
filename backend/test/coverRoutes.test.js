@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import { Keypair } from '@stellar/stellar-sdk';
 import { spawnServer, postJson } from './helpers/spawnServer.js';
 import { login, signXdr } from './helpers/session.js';
+import { startArchive } from './helpers/fakeArchive.js';
 
 const DRAFT = '“Separate educational facilities are inherently unequal.” Brown v. Board of Education, 347 U.S. 483 (1954).';
 const admin = { Authorization: 'Bearer judge-token' };
 let server;
-before(async () => { server = await spawnServer({ ADMIN_TOKEN: 'judge-token', SPONSOR_RATE_LIMIT_MAX: '100' }, { preload: 'coverServer.js' }); });
-after(() => server?.stop());
+let archive;
+before(async () => {
+  archive = await startArchive();
+  server = await spawnServer({ CASELAW_BASE_URL: archive.url, ADMIN_TOKEN: 'judge-token', SPONSOR_RATE_LIMIT_MAX: '100' }, { preload: 'coverServer.js' });
+});
+after(() => { archive?.stop(); return server?.stop(); });
 
 const read = async (res) => ({ status: res.status, body: await res.json() });
 const post = async (path, body, headers) => read(await postJson(`${server.base}${path}`, body, headers));
@@ -22,6 +27,7 @@ test('over HTTP, from pasted draft to payout', async () => {
   const check = await post('/claims/check', { text: DRAFT });
   assert.equal(check.body.cover.live, true);
   assert.equal(check.body.cover.testMoney, true);
+  assert.match(check.body.claims[0].actual.url, /^http:\/\/127\.0\.0\.1/, 'not the real archive');
   const offer = check.body.claims[0].offer.token;
 
   assert.equal((await post('/covers', { address: buyer.publicKey(), offer, agreed: true })).status, 401, 'not signed in');
@@ -55,7 +61,7 @@ test('over HTTP, from pasted draft to payout', async () => {
 });
 
 test('switched off, nothing is offered or sold and the $50 stays a label', async () => {
-  const off = await spawnServer({ COVER_ENABLED: 'false' }, { preload: 'coverServer.js' });
+  const off = await spawnServer({ COVER_ENABLED: 'false', CASELAW_BASE_URL: archive.url }, { preload: 'coverServer.js' });
   try {
     const kp = Keypair.random();
     const token = await login(off.base, kp);

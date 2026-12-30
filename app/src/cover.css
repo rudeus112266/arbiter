@@ -1,0 +1,10 @@
+.cover-panel { margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 0.5rem; line-height: 1.5; }
+.cover-panel summary { cursor: pointer; padding: 13px 0; font-weight: 600; color: var(--link); }
+.cover-panel h3 { margin: 1.25rem 0 0.5rem; font-size: 1rem; }
+.cover-panel .check { display: flex; gap: 0.6rem; align-items: center; min-height: 44px; }
+.cover-panel .stack > * + label { margin-top: 0.9rem; }
+.cover-panel select, .cover-panel input[type='url'] { width: 100%; min-height: 44px; font: inherit; padding: 0 0.75rem; border-radius: 10px; border: 1px solid var(--field); background: var(--panel); color: var(--fg); }
+.public-claim { border: 1px dashed var(--field); border-radius: 12px; padding: 0.9rem 1rem; }
+.public-claim p { margin: 0.15rem 0 0; }
+.public-claim blockquote { margin-top: 0.7rem; }
+.covered { margin: 1.25rem 0 0; color: var(--good); }

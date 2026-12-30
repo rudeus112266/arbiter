@@ -62,7 +62,7 @@ What the contract stops the judging key from doing, even if it is stolen:
 - it cannot name who is paid or how much: only the recorded buyer and hunter,
   only the amounts fixed at deployment, once
 - it can only judge the exact challenge it names, while that challenge is open
-- it cannot take money out of the pool. Only the backer's address can, only to
+- it cannot take money out of the pool directly. Only the backer's address can, only to
   itself, and never money that is reserved, held as a bond, or owed
 
 What it still can do: reject a good challenge, uphold a bad one, or approve cover
@@ -70,6 +70,9 @@ on a citation nobody checked. The most a stolen key can lose is the pool, by
 approving covers and upholding challenges between its own accounts. It should
 never hold more than we can lose. If the backer and the judge are the same key
 (they are in the test script by default), that separation is on paper only.
+
+On our server the judging key is used by whoever holds `ADMIN_TOKEN`, so that
+token is as powerful as the key for judging.
 
 There is no way to change the judge, the amounts or the backer afterwards. A
 lost judging key means no more payouts; deploy a new contract.
@@ -103,5 +106,31 @@ takes cover, and before that the page shows exactly what will become public:
 - permanently, on the public test network: the buyer's account address, the
   amounts, and the fingerprint. Whoever has seen the text can match the two
 
+If the buyer never pays, the text is deleted within about 20 minutes. When a cover
+ends it leaves the public list, and our copy is deleted after 90 days (with Redis).
+A hunter's explanation is seen only by whoever judges.
+
 A quote and a citation can themselves reveal what a lawyer is working on. The
 page says so.
+
+## Judging a challenge
+
+There is no screen for this yet. Read the official reporter, then:
+
+```sh
+curl -H "Authorization: Bearer $ADMIN_TOKEN" $SERVER/admin/covers
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"decision":"uphold","evidence":"<evidence from the list>"}' $SERVER/admin/covers/<id>/decision
+```
+
+`decision` is `uphold` or `reject`. It is final. Repeating it is harmless.
+
+## Trying it on testnet
+
+```sh
+e2e/live/new-testnet-stack.sh /safe/place/stack.env      # new key, test money, old escrow
+e2e/live/new-cover-contract.sh /safe/place/stack.env 300 # cover contract with a pool of 300
+```
+
+Start the backend with that file. `COVER_DAYS=0.01 JUDGE_DAYS=0.005` in front of the
+second script makes a cover that runs out in about a quarter of an hour.

@@ -32,6 +32,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         dashboard: resolve(__dirname, 'dashboard.html'),
+        hunt: resolve(__dirname, 'hunt.html'),
         leaderboard: resolve(__dirname, 'leaderboard.html'),
         check: resolve(__dirname, 'check.html'),
         admin: resolve(__dirname, 'admin.html'),
