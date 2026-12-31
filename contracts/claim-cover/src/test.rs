@@ -228,6 +228,18 @@ fn an_absent_judge_returns_the_bond_and_never_releases_the_reserve() {
     t.check_money();
 }
 
+#[test]
+fn a_late_judge_can_still_pay_the_hunter_but_not_take_the_bond() {
+    let t = setup(100 * USDC);
+    t.buy(1);
+    t.try_challenge(&t.hunter, 1, 9).unwrap();
+    t.wait(7 * DAY);
+    assert_eq!(flat(t.c().try_reject(&1, &t.hash(9))), Err(CoverError::JudgeTooLate));
+    t.c().uphold(&1, &t.hash(9));
+    assert_eq!(t.balance(&t.hunter), WALLET + 10 * USDC);
+    t.check_money();
+}
+
 // ---- paying twice --------------------------------------------------------
 
 #[test]

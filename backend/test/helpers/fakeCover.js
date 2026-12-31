@@ -18,18 +18,23 @@ export const cover = {
   covers: null,
   claims: null,
   balances: null,
+  owed: null,
+  closed: null, // accounts that cannot receive
   viewsFail: 0,
   approver: platform.rawPublicKey(),
   now: () => Math.floor(Date.now() / 1000) + cover.offset,
   reset(free = 1_000n * U) {
-    Object.assign(cover, { offset: 0, pool: { free, reserved: 0n, bonds: 0n }, covers: new Map(), claims: new Map(), balances: new Map(), viewsFail: 0 });
+    Object.assign(cover, { offset: 0, pool: { free, reserved: 0n, bonds: 0n }, covers: new Map(), claims: new Map(), balances: new Map(), owed: new Map(), closed: new Set(), viewsFail: 0 });
   },
 };
 cover.reset();
 
 const fail = (n) => { throw new Error(`HostError: Error(Contract, #${n})\n\nEvent log (newest first): ...`); };
 const live = (c) => ['Active', 'Challenged'].includes(c.status);
-const pay = (who, amount) => cover.balances.set(who, (cover.balances.get(who) ?? 0n) + amount);
+const pay = (who, amount) => {
+  const book = amount > 0n && cover.closed.has(who) ? cover.owed : cover.balances;
+  book.set(who, (book.get(who) ?? 0n) + amount);
+};
 const PROMISED = terms.cover + terms.reward;
 
 const open = (id, evidence) => {
@@ -82,6 +87,7 @@ const rules = {
   },
   reject([id, evidence]) {
     const c = open(id, evidence);
+    if (cover.now() >= c.challenge.openedAt + terms.judge_secs) fail(18);
     return () => {
       resume(c);
       cover.pool.bonds -= terms.bond;
@@ -97,6 +103,11 @@ const rules = {
       cover.pool.bonds -= terms.bond;
       pay(hunter, terms.bond);
     };
+  },
+  collect([who]) {
+    const amount = cover.owed.get(who) ?? fail(17);
+    if (cover.closed.has(who)) throw new Error('HostError: Error(Contract, #13) trustline entry is missing');
+    return () => { cover.owed.delete(who); pay(who, amount); };
   },
   expire([id]) {
     const c = cover.covers.get(id) ?? fail(5);
@@ -118,6 +129,7 @@ const address = (a) => new Address(a).toScVal();
 const bytes = (b) => xdr.ScVal.scvBytes(b);
 
 const views = {
+  get_owed: ([who]) => i128(cover.owed.get(who) ?? 0n),
   get_terms: () => map({
     judge: address(platform.publicKey()), backer: address(platform.publicKey()), approver: bytes(cover.approver), token: address(contractId),
     fee: i128(terms.fee), cover: i128(terms.cover), reward: i128(terms.reward), bond: i128(terms.bond),

@@ -15,6 +15,8 @@ const NEXT = {
   mismatch: 'Take it out, unless you find the right case yourself and read it.',
   unknown: 'Look for it yourself. If you cannot find it and read it, leave it out.',
 };
+// The case itself is fine here: never tell someone to drop a real authority.
+const WRONG_QUOTE = ['The quote is wrong', 'The case is real. Take out the words that are not in it, or copy the right ones from the judgment.'];
 const LOOK = { match: 'backed', mismatch: 'broken', unknown: 'declined' };
 
 const el = (tag, className, ...children) => {
@@ -33,7 +35,7 @@ function quoteBlock(q) {
 }
 
 function card(c, cover) {
-  const node = el('article', `claim ${LOOK[c.status]}`, el('p', 'verdict', LABEL[c.status]), el('h2', '', c.name || c.citation));
+  const node = el('article', `claim ${LOOK[c.status]}`, el('p', 'verdict', c.wrongQuote ? WRONG_QUOTE[0] : LABEL[c.status]), el('h2', '', c.name || c.citation));
   node.append(el('p', 'cite muted small', [c.citation, ...c.also].join(', ')), el('p', 'headline', `${c.headline}.`), ...c.quotes.map(quoteBlock));
   if (c.also.length) node.append(el('p', 'note small muted', `Not checked: ${c.also.join(', ')}.`));
   if (c.source) {
@@ -43,15 +45,15 @@ function card(c, cover) {
     link.rel = 'noopener noreferrer';
     node.append(link);
   }
-  node.append(el('p', 'yours', NEXT[c.status]));
+  node.append(el('p', 'yours', c.wrongQuote ? WRONG_QUOTE[1] : NEXT[c.status]));
   if (c.offer && cover?.live) import('./coverPanel.js').then(({ coverPanel }) => node.append(coverPanel(c, cover)));
   return node;
 }
 
 export function summary({ cases, skipped, unattributedQuotes, checkedAt }) {
   if (cases.length === 0) return 'We found no UK cases in that. They look like this: Hesham Ali v SSHD [2016] UKSC 60.';
-  const count = (s) => cases.filter((c) => c.status === s).length;
-  const parts = [[count('match'), 'real'], [count('mismatch'), 'not to use'], [count('unknown'), 'not confirmed']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
+  const count = (s) => cases.filter((c) => c.status === s && !c.wrongQuote).length;
+  const parts = [[count('match'), 'real'], [cases.filter((c) => c.wrongQuote).length, 'with a wrong quote'], [count('mismatch'), 'not to use'], [count('unknown'), 'not confirmed']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
   let text = `${cases.length} case${cases.length === 1 ? '' : 's'}: ${parts.join(', ')}. Checked ${new Date(checkedAt).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.`;
   if (skipped) text += ` ${skipped} more not checked: paste them separately.`;
   if (unattributedQuotes) text += ` ${unattributedQuotes} quote${unattributedQuotes === 1 ? '' : 's'} not checked: we could not tell which case ${unattributedQuotes === 1 ? 'it belongs' : 'they belong'} to.`;

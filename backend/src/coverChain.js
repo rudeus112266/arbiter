@@ -19,6 +19,8 @@ export const COVER_INTERFACE = Object.freeze({
   get_cover: 'U64',
   get_terms: '',
   get_pool: '',
+  get_owed: 'Address',
+  collect: 'Address',
 });
 
 /** A refusal the person can understand and act on. */
@@ -42,6 +44,7 @@ const REFUSALS = {
   12: [409, 'this cover has ended'],
   14: [403, 'you cannot challenge your own cover'],
   15: [409, 'that challenge is no longer the open one. Look again before deciding'],
+  18: [409, 'the time to reject this has run out. The hunter gets the bond back'],
 };
 
 /** Reads the contract's own error, which comes first in the text. Codes from
@@ -108,6 +111,9 @@ export async function getCoverOnChain(coverId) {
   };
 }
 
+export const getOwedOnChain = (address) => simulateReadOnly('get_owed', [addressArg(address)], id());
+/** Anyone may trigger this; it only ever pays the person it is owed to. */
+export const collectOnChain = (address) => invokeAsAdmin('collect', [addressArg(address)], id());
 export const getPoolOnChain = () => simulateReadOnly('get_pool', [], id());
 
 function buyArgs({ id: coverId, buyer, claimHash, validUntil }) {

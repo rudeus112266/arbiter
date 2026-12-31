@@ -120,6 +120,7 @@ pub enum CoverError {
     WrongChallenge = 15,
     JudgeStillHasTime = 16,
     NothingOwed = 17,
+    JudgeTooLate = 18,
 }
 
 #[contract]
@@ -271,13 +272,18 @@ impl ClaimCover {
     }
 
     /// Judge only: the challenge did not show the claim is wrong. The bond goes
-    /// to the pool and the cover continues.
+    /// to the pool and the cover continues. Refused once the judging time is up:
+    /// from then on the hunter is owed the bond back. (A late `uphold` is fine,
+    /// it only helps the hunter.)
     pub fn reject(env: Env, cover_id: u64, evidence: BytesN<32>) -> Result<(), CoverError> {
         let terms = Self::get_terms(env.clone());
         terms.judge.require_auth();
         let (cover, challenge) = Self::open_challenge(&env, cover_id)?;
         if challenge.evidence != evidence {
             return Err(CoverError::WrongChallenge);
+        }
+        if env.ledger().timestamp() >= challenge.opened_at + terms.judge_secs {
+            return Err(CoverError::JudgeTooLate);
         }
         Self::resume(&env, cover_id, cover, &challenge);
         Self::change_pool(&env, |p| {

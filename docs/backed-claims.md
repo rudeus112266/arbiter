@@ -20,7 +20,9 @@ not offer cover when the draft gives no year, or says the words come from a
 dissent or concurrence, because then the promise above would not fit.
 
 For a UK case the promise is the same, with the neutral citation in place of volume and page, and
-the published judgment in place of the court's opinion. Only a case we marked "This is real" can be
+the published judgment in place of the court's opinion, with two differences. The name covered is the
+archive's own, not the draft's. No year is promised, because a case can be decided in one year and
+numbered in the next. A tribunal citation without its chamber gets no offer, because two cases can share it. Only a case we marked "This is real" can be
 covered: the name matched, and so did every quote we checked.
 
 ## What proves it wrong
@@ -49,7 +51,7 @@ Hunters earn only from an upheld challenge. There is no reward for agreeing.
   afterwards, so a challenge open on day 30 is still decided, and nobody can use
   a junk challenge to run out the clock on a real one.
 - **If nobody judges within 7 days**, anyone can close the challenge. The hunter
-  gets the bond back, no reward is paid, and the cover carries on with the time
+  gets the bond back (the contract refuses a rejection from then on), no reward is paid, and the cover carries on with the time
   it had left. Silence therefore never pays for something unproven, and never
   releases the reserved money while challenges keep coming. It also means a
   buyer with a wrong citation and an absent judge gets nothing. We accept that

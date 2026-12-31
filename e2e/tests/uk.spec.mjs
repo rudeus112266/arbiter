@@ -30,6 +30,16 @@ test('the example: a clear answer for each case, a dated record, and no claim ab
   await expect(page.getByRole('button', { name: 'Print or save this record' })).toBeVisible();
 });
 
+test('a real case with a wrong quote is not something to throw away', async ({ page }) => {
+  await page.goto('/uk.html');
+  await page.route('**/uk/check', (r) => r.fulfill({ json: { checkedAt: '2026-12-30T10:00:00Z', skipped: 0, unattributedQuotes: 0, cases: [item({ status: 'mismatch', wrongQuote: true, headline: 'The case is real, but a quote is not in it' })] } }));
+  await page.getByRole('button', { name: 'Show me an example' }).click();
+  await expect(page.getByRole('status')).toContainText('1 case: 1 with a wrong quote.');
+  await expect(page.getByRole('article')).toContainText('The quote is wrong');
+  await expect(page.getByRole('article')).toContainText('Take out the words that are not in it');
+  await expect(page.getByText('Do not use this')).toHaveCount(0);
+});
+
 test('when the archives are down, nothing is confirmed or accused', async ({ page }) => {
   await page.goto('/uk.html');
   await page.getByRole('button', { name: 'Check it' }).click();

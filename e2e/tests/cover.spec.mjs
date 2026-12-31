@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.mjs';
 
 const live = { amount: '50', currency: 'USD', days: 30, live: true, testMoney: true, fee: '1', reward: '10', bond: '2', judgeDays: 7, contract: 'CTEST' };
 const claim = { citation: '1 U.S. 1', name: 'A v. B', year: '1800', quotes: ['so be it <img src=x>'] };
-const ukClaim = { citation: '[2016] UKSC 60', name: 'A v B', year: '2016', quotes: [], source: 'https://example.test/case' };
+const ukClaim = { citation: '[2016] UKSC 60', name: 'A v B', quotes: [], source: 'https://example.test/case' };
 const checked = { verdict: 'backed', headline: 'Real case, real words', ...claim, quotes: [], checks: [], offer: { claim, token: 'sealed' } };
 const grounds = { no_case: 'No case starts there', not_in_opinion: 'The quoted words are not in the court’s opinion' };
 const soon = Math.floor(Date.now() / 1000) + 30 * 86_400;
@@ -88,6 +88,52 @@ test('a hunter challenges, and is told the cost and who decides', async ({ page 
   await expect(page.locator('#status')).toContainText('Your challenge is in');
   await expect(page.locator('#yours')).toContainText('We are looking into your challenge.');
   expect(sent.find(([p]) => p === '/covers/7/challenge')[1]).toMatchObject({ ground: 'not_in_opinion' });
+});
+
+test('a challenge that went through says so even if the page cannot update', async ({ page }) => {
+  await server(page);
+  await page.goto('/hunt.html');
+  await page.getByText('This is wrong', { exact: true }).click();
+  const form = page.locator('form');
+  await form.getByLabel('Where should we look').fill('Page 1 says “so it was”, not this.');
+  await page.route('**/covers', (r) => r.abort());
+  await form.getByRole('button', { name: 'Put down $2 and challenge' }).click();
+  await expect(page.locator('#status')).toContainText('Your challenge is in. We could not update this page');
+  await expect(form).toHaveCount(0);
+});
+
+test('agreement cannot be withdrawn halfway and then ignored', async ({ page }) => {
+  await server(page);
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/covers', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    await held;
+    return r.fulfill({ status: 409, json: { error: 'not now' } });
+  });
+  await page.goto('/uk.html');
+  await page.getByRole('button', { name: 'Show me an example' }).click();
+  await page.getByText('Take the $50 cover for $1').click();
+  const agree = page.getByLabel('I agree that this text becomes public');
+  const pay = page.getByRole('button', { name: 'Pay $1 of test money' });
+  await agree.check();
+  await pay.click();
+  await expect(agree).toBeDisabled();
+  release();
+  await expect(page.getByRole('article').first()).toContainText('Not now');
+  await agree.uncheck();
+  await expect(pay).toBeDisabled();
+});
+
+test('money that could not be delivered is shown as waiting, not as paid', async ({ page }) => {
+  await server(page, { mine: { covers: [{ ...item, status: 'upheld' }], hunts: [], owed: '50' } });
+  // Someone already signed in: challenge once, which also loads "Yours".
+  await page.goto('/hunt.html');
+  await page.getByText('This is wrong', { exact: true }).click();
+  await page.locator('form').getByLabel('Where should we look').fill('Page 1 says “so it was”, not this.');
+  await page.getByRole('button', { name: 'Put down $2 and challenge' }).click();
+  await expect(page.locator('#yours')).toContainText('$50 of test money is waiting for you');
+  await expect(page.locator('#yours')).not.toContainText('was paid to your account');
 });
 
 test('with no payout switched on, the hunters’ page says so', async ({ page }) => {

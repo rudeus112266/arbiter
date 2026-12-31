@@ -28,7 +28,7 @@ export const day = (secs) => new Date(secs * 1000).toLocaleDateString(undefined,
 
 /** Exactly what is public about a cover, on every page that shows one. */
 export function claimBlock({ citation, name, year, quotes, source }) {
-  const block = el('div', 'public-claim', el('strong', '', name), el('p', 'cite small', citation.includes(year) ? citation : `${citation} (${year})`), ...quotes.map((q) => el('blockquote', '', `“${q}”`)));
+  const block = el('div', 'public-claim', el('strong', '', name), el('p', 'cite small', !year || citation.includes(year) ? citation : `${citation} (${year})`), ...quotes.map((q) => el('blockquote', '', `“${q}”`)));
   if (source) block.append(outLink('Open the case', source));
   return block;
 }

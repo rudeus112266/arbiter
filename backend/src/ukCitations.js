@@ -129,7 +129,7 @@ const tokens = (s) => s.replace(/\bSSHD\b/g, 'Secretary of State for the Home De
   .split(/[^\p{L}\p{N}]+/u).filter((t) => t && !DROP.has(t));
 const FILLER = new Set(['london', 'borough', 'council', 'city', 'royal']);
 
-const OFFICIAL = new Set(['secretary', 'state', 'home', 'department', 'entry', 'clearance', 'officer', 'court', 'tribunal', 'magistrates', 'minister', 'attorney', 'general', 'work', 'pensions', 'crown', 'director', 'public', 'prosecutions', ...FILLER]);
+const OFFICIAL = new Set(['secretary', 'state', 'home', 'department', 'entry', 'clearance', 'officer', 'court', 'tribunal', 'magistrates', 'minister', 'attorney', 'general', 'work', 'pensions', 'crown', 'director', 'public', 'prosecutions', 'hmrc', 'revenue', 'customs', 'commissioners', ...FILLER]);
 
 /** Is the real party named anywhere just before the citation? Then we have
  * probably misread the draft, and must not call it a different case. */
@@ -155,8 +155,11 @@ export function compareNames(draft, known) {
   const mine = marks(draft);
   const theirs = known.flatMap(marks);
   if (sides.every(Boolean) && mine.length && theirs.length && !mine.some((x) => theirs.includes(x))) return 'part';
-  // The tribunal often lists only the appellant.
-  if (sides[0] && known.every((k) => !/\s+v\.?\s+/i.test(k))) return 'yes';
+  // The tribunal often lists only the appellant, and the other side is then
+  // the government. Any other name there is one we have not seen.
+  if (sides[0] && known.every((k) => !/\s+v\.?\s+/i.test(k))) {
+    return sides.every(Boolean) || single || tokens(draft.split(/\s+v\.?\s+/i).slice(1).join(' ')).some((t) => OFFICIAL.has(t)) ? 'yes' : 'part';
+  }
   if (sides.every(Boolean)) return 'yes';
   return sides.some(Boolean) ? 'part' : 'no';
 }
@@ -201,11 +204,20 @@ export async function checkUkCitation(cite, cases) {
       if (at.length && at.every((q) => !cite.pins.some(([a, b]) => Number(q.para) >= a && Number(q.para) <= b))) doubts.push(`The words are in paragraph ${at[0].para}, not ${cite.pin}`);
     }
   }
-  if (out.quotes.some((q) => q.status === 'mismatch')) return { ...out, status: 'mismatch', headline: 'The case is real, but a quote is not in it' };
+  if (out.quotes.some((q) => q.status === 'mismatch')) return { ...out, status: 'mismatch', wrongQuote: true, headline: 'The case is real, but a quote is not in it' };
   if (doubts.length) return { ...out, headline: doubts.join('. ') };
   if (out.quotes.some((q) => q.status === 'unknown')) return { ...out, headline: 'The case is real. Check the quote' };
   return { ...out, status: 'match', headline: out.quotes.length ? 'This case exists and contains these words' : 'This case exists' };
 }
+
+/**
+ * What we would put money behind: the archive's own name for the case, never
+ * the draft's version of it, and no year, because a neutral citation's year is
+ * not always the year of the decision. Without the chamber, the same number
+ * can be two cases, so then there is no offer.
+ */
+const offerFor = (cite, found) => (cite.guessed ? undefined
+  : makeOffer({ ...cite, name: found.source.name }, { ...found, verdict: 'backed', withoutYear: true }));
 
 let defaultCases;
 export async function checkUkDraft(text, cases = (defaultCases ??= createUkCases()), now = new Date()) {
@@ -216,7 +228,7 @@ export async function checkUkDraft(text, cases = (defaultCases ??= createUkCases
   const results = await Promise.all(cites.slice(0, MAX_CASES).map(async (cite) => {
     try {
       const found = await checkUkCitation(cite, cases);
-      return cover.live && found.status === 'match' ? { ...found, offer: makeOffer(cite, { ...found, verdict: 'backed' }) } : found;
+      return cover.live && found.status === 'match' ? { ...found, offer: offerFor(cite, found) } : found;
     } catch (err) {
       logger.warn({ err }, 'UK citation could not be checked');
       return { citation: cite.label, also: cite.also, name: cite.name, status: 'unknown', headline: 'The archive did not answer. Try again', source: null, quotes: [] };

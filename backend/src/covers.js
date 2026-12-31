@@ -3,9 +3,10 @@ import { config } from './config.js';
 import { store } from './store.js';
 import { logger } from './logger.js';
 import { nextQuestionId } from './pendingQuestions.js';
+import { stroopsToUsdc } from './pricing.js';
 import {
   CoverError, coverTerms, getCoverOnChain, buyForSigning, challengeForSigning, relayBuy, relayChallenge,
-  judgeOnChain, expireOnChain, closeUnjudgedOnChain, coverConfigured, refusal,
+  judgeOnChain, expireOnChain, getOwedOnChain, collectOnChain, closeUnjudgedOnChain, coverConfigured, refusal,
 } from './coverChain.js';
 
 /**
@@ -19,6 +20,7 @@ import {
 const OFFER_TTL_MS = 30 * 60_000;
 const APPROVAL_SECS = 600;
 const MAX_OPEN = 2_000;
+const MAX_UNPAID = 5; // purchases one account may leave waiting
 const EVIDENCE_TTL_MS = 24 * 60 * 60_000; // until the challenge is seen on-chain
 const KEEP_ENDED_MS = 90 * 24 * 60 * 60_000; // for people's own history
 const nowSecs = () => Math.floor(Date.now() / 1000);
@@ -39,10 +41,11 @@ const seal = (payload) => createHmac('sha256', config.session.secret).update(`co
  * For a claim the check just backed, a sealed note the browser can bring back
  * to take cover. Nothing is stored for it. Returns undefined when the promise
  * (docs/backed-claims.md) would not fit: no year, or a dissent's words.
+ * `withoutYear`: the claim says nothing about the year, so nobody can win on it.
  */
 export function makeOffer(cite, result, now = Date.now()) {
-  if (result.verdict !== 'backed' || !cite.name || !cite.year || cite.separateOpinion) return undefined;
-  const claim = { citation: tidy(result.citation), name: tidy(cite.name), year: cite.year, quotes: cite.quotes.map(tidy), ...(result.source?.url && { source: result.source.url }) };
+  if (result.verdict !== 'backed' || !cite.name || !(cite.year || result.withoutYear) || cite.separateOpinion) return undefined;
+  const claim = { citation: tidy(result.citation), name: tidy(cite.name), ...(!result.withoutYear && { year: cite.year }), quotes: cite.quotes.map(tidy), ...(result.source?.url && { source: result.source.url }) };
   const payload = Buffer.from(JSON.stringify({ claim, exp: now + OFFER_TTL_MS })).toString('base64url');
   return { claim, token: `${payload}.${seal(payload).toString('base64url')}` };
 }
@@ -101,8 +104,9 @@ export async function sync(id, outcome) {
   if (chain.challenge) {
     const evidence = await store.get(evidenceKey(chain.challenge.evidence));
     if (chain.status === 'upheld') await closeEvidence(chain.challenge.evidence, 'upheld');
-    // Also drops the expiry: from here on a judge needs these words.
-    else if (evidence?.result === 'unpaid') await store.set(evidenceKey(evidence.hash), { ...evidence, result: 'open' });
+    // Also drops the expiry: from here on a judge needs these words. 'closed'
+    // here means an earlier read came from a node that was behind.
+    else if (['unpaid', 'closed'].includes(evidence?.result)) await store.set(evidenceKey(evidence.hash), { ...evidence, result: 'open' });
   }
   await store.set(coverKey(id), next);
   return next;
@@ -110,7 +114,8 @@ export async function sync(id, outcome) {
 
 async function closeEvidence(hash, result) {
   const evidence = await store.get(evidenceKey(hash));
-  if (evidence && ['unpaid', 'open'].includes(evidence.result)) await store.set(evidenceKey(hash), { ...evidence, result }, KEEP_ENDED_MS);
+  // 'closed' only means "it is gone and we don't know how": a real outcome replaces it.
+  if (evidence && evidence.result !== result && ['unpaid', 'open', 'closed'].includes(evidence.result)) await store.set(evidenceKey(hash), { ...evidence, result }, KEEP_ENDED_MS);
 }
 
 /** After a transaction: our node may be a ledger behind the one that took it. */
@@ -128,6 +133,19 @@ async function syncUntil(id, happened) {
   return null;
 }
 
+const unpaidKey = (buyer) => `cover-unpaid:${buyer}`;
+/** Room for one more purchase that is not paid yet. Without a limit, one
+ * account could fill the list for everybody without spending anything. */
+function reserveUnpaid(buyer, id, until) {
+  const done = indexing.then(async () => {
+    const waiting = ((await store.get(unpaidKey(buyer))) || []).filter((w) => w.until > nowSecs());
+    if (waiting.length >= MAX_UNPAID) throw new CoverError(429, 'you have started this too many times. Please try again in 15 minutes');
+    await store.set(unpaidKey(buyer), [...waiting, { id, until }], (until - nowSecs()) * 1000);
+  });
+  indexing = done.catch(() => {});
+  return done;
+}
+
 // ---- buyers ------------------------------------------------------------------
 
 /** Step 1: checks the offer and returns a payment for the buyer to sign. */
@@ -138,6 +156,7 @@ export async function startCover(buyer, offerToken) {
   const id = (await nextQuestionId()).toString();
   const cover = { id, buyer, claim, claimHash: sha256(claimText(claim)), status: 'unpaid', validUntil: nowSecs() + APPROVAL_SECS, createdAt: Date.now() };
   const xdr = await buyForSigning(cover);
+  await reserveUnpaid(buyer, id, cover.validUntil + DROP_UNPAID_SECS);
   // Kept from here on, before any money can move, so a payment always finds
   // its words. Dropped by the sweep if it is never paid.
   await store.set(coverKey(id), cover);
@@ -196,6 +215,7 @@ export const GROUNDS = Object.freeze({
 
 function readEvidence({ ground, explanation, link }, cover) {
   if (!Object.hasOwn(GROUNDS, ground)) throw new CoverError(400, 'choose what is wrong');
+  if (ground === 'wrong_year' && !cover.claim.year) throw new CoverError(400, 'we did not promise a year for this case');
   if (ground === 'not_in_opinion' && cover.claim.quotes.length === 0) throw new CoverError(400, 'this citation has no quoted words');
   const text = typeof explanation === 'string' ? explanation.trim() : '';
   if (text.length < 20 || text.length > 1000) throw new CoverError(400, 'say where to look, in 20 to 1000 characters');
@@ -245,7 +265,27 @@ export async function listMine(address) {
       if (evidence && evidence.result !== 'unpaid') hunts.push({ ...publicView(cover), ground: GROUNDS[evidence.ground], result: evidence.result });
     }
   }
-  return { covers, hunts };
+  const decided = [...covers.map((c) => c.status), ...hunts.map((h) => h.result)].some((s) => ['upheld', 'unjudged'].includes(s));
+  const owed = decided ? await readOwed(address) : 0n;
+  return { covers, hunts, ...(owed > 0n && { owed: stroopsToUsdc(owed).replace(/\.?0+$/, '') }) };
+}
+
+const collecting = new Map();
+/** Money the contract could not deliver, in its smallest unit. Looking also
+ * sets off another try, at most once a minute per account. */
+async function readOwed(address) {
+  try {
+    const owed = BigInt((await getOwedOnChain(address)) ?? 0);
+    if (owed > 0n && !(collecting.get(address) > Date.now())) {
+      collecting.set(address, Date.now() + 60_000);
+      setTimeout(() => collecting.delete(address), 60_000).unref();
+      collectOnChain(address).catch((err) => logger.warn({ err: err.message }, 'a payment still cannot be delivered'));
+    }
+    return owed;
+  } catch (err) {
+    logger.warn({ err }, 'could not read what an account is owed');
+    return 0n;
+  }
 }
 
 // ---- the judge -------------------------------------------------------------------

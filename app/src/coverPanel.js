@@ -15,7 +15,7 @@ export function coverPanel({ offer }, cover) {
 
   const panel = el('details', 'cover-panel',
     el('summary', '', `Take the $${cover.amount} cover for $${cover.fee}`),
-    el('p', '', `You get $${cover.amount} of test money if someone shows, within ${cover.days} days, that this case is not at that citation, has another name or year, or that the judgment does not contain these words.`),
+    el('p', '', `You get $${cover.amount} of test money if someone shows, within ${cover.days} days, that this case is not at that citation, has another name${offer.claim.year ? ' or year' : ''}, or that the judgment does not contain these words.`),
     el('p', 'muted small', 'Not covered: what the case means, whether it helps your case, or whether it is still good law. A person on our team decides each challenge.'),
     el('h3', '', 'Anyone will be able to read this'),
     claimBlock(offer.claim),
@@ -27,7 +27,13 @@ export function coverPanel({ offer }, cover) {
     el('p', 'muted small', 'Your account and any payout live in this browser. If you clear its data, they are gone.'),
     status);
 
-  pay.addEventListener('click', () => withBusy(pay, 'One moment…', status, async () => {
+  pay.addEventListener('click', async () => {
+    if (!agree.checked) return;
+    agree.disabled = true; // what was agreed to is what gets sent
+    await withBusy(pay, 'One moment…', status, buy);
+    agree.disabled = false;
+  });
+  async function buy() {
     const bought = await covers.takeCover(offer, cover, (text) => setStatus(status, text));
     const link = el('a', '', 'See it on the hunters’ page');
     link.href = '/hunt.html';
@@ -35,6 +41,6 @@ export function coverPanel({ offer }, cover) {
     done.tabIndex = -1;
     panel.replaceWith(done);
     done.focus();
-  }));
+  }
   return panel;
 }

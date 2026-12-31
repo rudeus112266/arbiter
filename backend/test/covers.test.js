@@ -12,6 +12,7 @@ import { store } from '../src/store.js';
 import { coverConfigured, refusal } from '../src/coverChain.js';
 import { makeOffer, startCover, payCover, readCover, startChallenge, payChallenge, listCovers, listMine, listChallenges, judge, sweepCovers } from '../src/covers.js';
 import { checkDraft } from '../src/claims.js';
+import { checkUkDraft } from '../src/ukCitations.js';
 
 const FREE = 1_000n * 10_000_000n;
 let n = 0;
@@ -247,6 +248,80 @@ test('a check offers cover with the contract\'s amounts, and stores nothing', as
   assert.deepEqual([c.live, c.testMoney, c.amount, c.fee, c.reward, c.bond, c.days], [true, true, '50', '1', '10', '2', 30]);
   assert.deepEqual(claims[0].offer.claim, { citation: '347 U.S. 483', name: 'Brown v. Board of Education', year: '1954', quotes: ['Separate educational facilities are inherently unequal.'] });
   assert.equal(store.map.size, size);
+});
+
+const ukCase = (names, cite) => ({ find: async () => ({ names, cite, text: 'The appeal is allowed for these reasons.', paras: [], url: 'https://example.test/x' }) });
+const ukOffer = async (draft, names) => (await checkUkDraft(draft, ukCase(names))).cases[0];
+
+test('a genuine UK case cannot be turned into a payout: our name for it, no year, no guessed chamber', async () => {
+  const { offer: sealed } = await ukOffer('“The appeal is allowed” Ali v SSHD [2016] UKUT 5 (IAC)', ['Ali v Secretary of State for the Home Department']);
+  assert.deepEqual(sealed.claim, { citation: '[2016] UKUT 5 (IAC)', name: 'Ali v Secretary of State for the Home Department', quotes: ['The appeal is allowed'], source: 'https://example.test/x' });
+  const { id } = await buy(Keypair.random(), sealed.token);
+  await assert.rejects(startChallenge(id, Keypair.random().publicKey(), { ...evidence, ground: 'wrong_year' }), refuses(400, /did not promise a year/));
+  const [shown] = await listCovers();
+  assert.equal(createHash('sha256').update(JSON.stringify(shown.claim)).digest('hex'), shown.fingerprint);
+
+  const invented = await ukOffer('Smith v Imaginary Holdings [2016] UKUT 5 (IAC)', ['Smith']);
+  assert.deepEqual([invented.status, invented.offer], ['unknown', undefined]);
+  assert.equal((await ukOffer('Smith v SSHD [2016] UKUT 5 (IAC)', ['Smith'])).offer.claim.name, 'Smith');
+  const guessed = await ukOffer('Smith v SSHD [2016] UKUT 5', ['Smith']);
+  assert.deepEqual([guessed.status, guessed.offer], ['match', undefined]);
+});
+
+test('a read from a node that is behind does not lose an open challenge', async () => {
+  const { id } = await buy();
+  const { hunter, hash } = await hunt(id);
+  const now = cover.covers.get(BigInt(id));
+  const { status, challenge } = now;
+  Object.assign(now, { status: 'Active', challenge: null });
+  await sweepCovers();
+  Object.assign(now, { status, challenge });
+  await sweepCovers();
+  const result = async () => (await listMine(hunter.publicKey())).hunts[0].result;
+  assert.equal(await result(), 'open');
+  assert.equal((await listChallenges())[0].explanation, evidence.explanation);
+  // Behind again just as the decision is made.
+  Object.assign(now, { status: 'Active', challenge: null });
+  await sweepCovers();
+  Object.assign(now, { status, challenge });
+  await judge(id, 'reject', hash);
+  assert.equal(await result(), 'rejected');
+});
+
+test('one account cannot fill the list with purchases it never pays for', async () => {
+  const buyer = Keypair.random();
+  const token = offer();
+  const tries = await Promise.allSettled(Array.from({ length: 9 }, () => startCover(buyer.publicKey(), token)));
+  assert.equal(tries.filter((t) => t.status === 'fulfilled').length, 5);
+  assert.equal(tries.find((t) => t.status === 'rejected').reason.status, 429);
+  assert.equal((await store.get('covers')).length, 5);
+  assert.equal((await buy()).result.status, 'active', 'others are not affected');
+});
+
+test('after the judging time a hunter can win but not lose the bond', async () => {
+  const { id } = await buy();
+  const { hash } = await hunt(id);
+  cover.offset = 7 * 86_400;
+  await assert.rejects(judge(id, 'reject', hash), refuses(409, /run out/));
+  assert.deepEqual(await judge(id, 'uphold', hash), { result: 'upheld' });
+});
+
+test('money an account could not receive is shown as waiting, and sent once it can be', async () => {
+  const { id, buyer } = await buy();
+  const { hash } = await hunt(id);
+  cover.closed.add(buyer.publicKey());
+  await judge(id, 'uphold', hash);
+  assert.equal((await listMine(buyer.publicKey())).owed, '50');
+  assert.equal(paid(buyer), -terms.fee);
+  const other = await buy();
+  const second = await hunt(other.id);
+  cover.closed.add(other.buyer.publicKey());
+  await judge(other.id, 'uphold', second.hash);
+  cover.closed.clear();
+  assert.equal((await listMine(other.buyer.publicKey())).owed, '50');
+  for (let i = 0; i < 100 && cover.owed.has(other.buyer.publicKey()); i += 1) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await listMine(other.buyer.publicKey())).owed, undefined);
+  assert.equal(paid(other.buyer), terms.cover - terms.fee);
 });
 
 test('cover is on only when asked for, on testnet, with a key and a contract', () => {

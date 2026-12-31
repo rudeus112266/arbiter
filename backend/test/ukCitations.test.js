@@ -86,7 +86,11 @@ describe('answers', () => {
     'one word changed': `“The rules are not a perfect code for all purposes in this field” ${ALI}`,
   };
   for (const [what, t] of Object.entries(unsure)) test(`cannot confirm: ${what}`, async () => assert.equal((await one(t)).status, 'unknown'));
-  test('invented words', async () => assert.equal((await one(`“Every appellant enjoys automatic leave during homelessness reviews” ${ALI}`)).status, 'mismatch'));
+  test('invented words: the quote is wrong, not the case', async () => {
+    const r = await one(`“Every appellant enjoys automatic leave during homelessness reviews” ${ALI}`);
+    assert.deepEqual([r.status, r.wrongQuote], ['mismatch', true]);
+    assert.equal((await one('R (on the application of El Gendi) v Camden LBC [2020] EWHC 2435 (Admin)')).wrongQuote, undefined);
+  });
   test('an outage is not an answer about the case', async () => {
     const down = { find: async () => { throw new Error('down'); } };
     const r = (await checkUkDraft(ALI, down)).cases[0];

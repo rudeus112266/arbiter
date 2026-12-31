@@ -12,7 +12,7 @@ function field(label, input) {
 
 function challengeForm(item, { cover, grounds }) {
   const ground = el('select', '', ...Object.entries(grounds)
-    .filter(([key]) => key !== 'not_in_opinion' || item.claim.quotes.length)
+    .filter(([key]) => (key !== 'not_in_opinion' || item.claim.quotes.length) && (key !== 'wrong_year' || item.claim.year))
     .map(([key, text]) => new Option(text, key)));
   const explanation = el('textarea');
   explanation.rows = 4;
@@ -36,9 +36,11 @@ function challengeForm(item, { cover, grounds }) {
     withBusy(send, 'One moment…', status, async () => {
       if (explanation.value.trim().length < 20) throw new Error('say where to look and what is there, in at least 20 characters');
       await covers.challenge(item.id, { ground: ground.value, explanation: explanation.value, link: link.value.trim() }, cover, (text) => setStatus(status, text));
-      await refresh();
+      // Said first: the money has moved, whatever happens to the page next.
       setStatus($('status'), 'Your challenge is in. You will find the decision under “Yours”.', 'ok');
+      form.closest('details').remove();
       $('status').scrollIntoView({ block: 'center' });
+      await refresh().catch(() => setStatus($('status'), 'Your challenge is in. We could not update this page, so reload it to see your challenge under “Yours”.', 'ok'));
     });
   });
   return el('details', 'cover-panel', el('summary', '', 'This is wrong'), form);
@@ -56,12 +58,12 @@ function openCard(item, page) {
 const COVER_STATE = {
   active: (c) => `Covered until ${day(c.expiresAt)}.`,
   challenged: () => 'Someone is challenging this. We are looking into it.',
-  upheld: (c, { amount }) => `It was wrong. $${amount} of test money was paid to your account.`,
+  upheld: (c, { amount }, owed) => `It was wrong. $${amount} of test money ${owed ? 'is yours' : 'was paid to your account'}.`,
   expired: () => 'The cover has ended. Nobody showed it was wrong.',
 };
 const HUNT_STATE = {
   open: () => 'We are looking into your challenge.',
-  upheld: (c, { reward, bond }) => `You were right. $${Number(reward) + Number(bond)} of test money was paid to your account.`,
+  upheld: (c, { reward, bond }, owed) => `You were right. $${Number(reward) + Number(bond)} of test money ${owed ? 'is yours' : 'was paid to your account'}.`,
   rejected: (c, { bond }) => `We did not agree, so you lost your $${bond}.`,
   unjudged: (c, { bond }) => `Nobody decided in time. You got your $${bond} back.`,
   closed: () => 'This challenge is closed.',
@@ -70,10 +72,10 @@ const mineCard = (kind, text, item) => el('article', 'claim', el('p', 'muted sma
 
 function showMine(mine, cover) {
   const cards = [
-    ...mine.covers.map((c) => mineCard('Your cover', COVER_STATE[c.status](c, cover), c)),
-    ...mine.hunts.map((h) => mineCard('Your challenge', (HUNT_STATE[h.result] ?? HUNT_STATE.closed)(h, cover), h)),
+    ...mine.covers.map((c) => mineCard('Your cover', COVER_STATE[c.status](c, cover, mine.owed), c)),
+    ...mine.hunts.map((h) => mineCard('Your challenge', (HUNT_STATE[h.result] ?? HUNT_STATE.closed)(h, cover, mine.owed), h)),
   ];
-  $('yours').replaceChildren(...(cards.length ? [el('h2', '', 'Yours'), ...cards] : []));
+  $('yours').replaceChildren(...(cards.length ? [el('h2', '', 'Yours'), ...(mine.owed ? [el('p', '', `$${mine.owed} of test money is waiting for you. Your account could not receive it. It is safe: once your account accepts this money again, open this page and we will send it.`)] : []), ...cards] : []));
 }
 
 async function refresh() {
