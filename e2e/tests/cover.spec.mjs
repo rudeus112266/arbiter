@@ -1,7 +1,8 @@
 import { test, expect } from './fixtures.mjs';
 
-const live = { amount: '50', currency: 'USD', days: 30, live: true, testMoney: true, fee: '1', reward: '10', bond: '2', judgeDays: 7 };
+const live = { amount: '50', currency: 'USD', days: 30, live: true, testMoney: true, fee: '1', reward: '10', bond: '2', judgeDays: 7, contract: 'CTEST' };
 const claim = { citation: '1 U.S. 1', name: 'A v. B', year: '1800', quotes: ['so be it <img src=x>'] };
+const ukClaim = { citation: '[2016] UKSC 60', name: 'A v B', year: '2016', quotes: [], source: 'https://example.test/case' };
 const checked = { verdict: 'backed', headline: 'Real case, real words', ...claim, quotes: [], checks: [], offer: { claim, token: 'sealed' } };
 const grounds = { no_case: 'No case starts there', not_in_opinion: 'The quoted words are not in the court’s opinion' };
 const soon = Math.floor(Date.now() / 1000) + 30 * 86_400;
@@ -26,6 +27,7 @@ async function server(page, { covers = [item], pay = { ...item }, mine = { cover
   await on('/covers/mine', () => mine);
   await on('/covers/7/challenge', { evidence: 'e'.repeat(64), xdr });
   await on(`/covers/7/challenge/${'e'.repeat(64)}/pay`, { result: 'open' });
+  await on('/uk/check', { cover: live, checkedAt: '2026-12-31T10:00:00Z', skipped: 0, unattributedQuotes: 0, cases: [{ citation: '[2016] UKSC 60', also: [], name: 'A v B', status: 'match', headline: 'This case exists', source: null, quotes: [], offer: { claim: ukClaim, token: 'sealed-uk' } }, { citation: '[2016] UKSC 61', also: [], name: 'C v D', status: 'unknown', headline: 'x', source: null, quotes: [] }] });
   await on('/claims/check', { cover: live, claims: [checked], skipped: 0, unattributedQuotes: 0 });
   return sent;
 }
@@ -50,6 +52,22 @@ test('a buyer sees exactly what becomes public and agrees before paying test mon
   expect(sent.map(([path]) => path)).toEqual(['/claims/check', '/covers', '/covers/7/pay']);
   expect(sent[1][1]).toMatchObject({ offer: 'sealed', agreed: true });
   expect(JSON.stringify(sent.slice(1))).not.toContain('secret plan');
+});
+
+test('a real UK case can be backed with test money, and nothing else can', async ({ page }) => {
+  const sent = await server(page);
+  await page.goto('/uk.html');
+  await expect(page.getByRole('link', { name: /Prove it and get paid/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Show me an example' }).click();
+  await expect(page.getByText('Take the $50 cover for $1')).toHaveCount(1);
+  await page.getByText('Take the $50 cover for $1').click();
+  const card = page.getByRole('article').first();
+  await expect(card.locator('.public-claim')).toHaveText('A v B[2016] UKSC 60Open the case');
+  await expect(card.getByRole('link', { name: /See the money/ })).toHaveAttribute('href', /stellar\.expert\/explorer\/testnet\/contract\/CTEST/);
+  await page.getByLabel('I agree that this text becomes public').check();
+  await page.getByRole('button', { name: 'Pay $1 of test money' }).click();
+  await expect(card).toContainText('Covered until');
+  expect(sent.find(([p]) => p === '/covers')[1]).toMatchObject({ offer: 'sealed-uk', agreed: true });
 });
 
 test('a hunter challenges, and is told the cost and who decides', async ({ page }) => {
@@ -89,6 +107,6 @@ for (const path of ['/check.html', '/hunt.html']) {
     }
     await page.getByRole('article').first().locator('summary').click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.locator('main')).not.toContainText(/wallet|crypto|blockchain|stellar|usdc|token|escrow|on-chain/i);
+    await expect(page.locator('main')).not.toContainText(/wallet|crypto|blockchain|usdc|token|escrow|on-chain/i);
   });
 }

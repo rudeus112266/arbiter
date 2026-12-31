@@ -171,6 +171,9 @@ export const config = Object.freeze({
     dailyMax: num(process.env.FAUCET_DAILY_MAX, 200),
   }),
 
+  // The page shown at /. The worker app stays at /index.html.
+  homePage: /^[a-z]+\.html$/.test(process.env.HOME_PAGE || '') ? process.env.HOME_PAGE : 'index.html',
+
   // The payout behind a backed citation (covers.js). Test money only: the
   // server refuses to start with this on for any network but testnet.
   cover: Object.freeze({

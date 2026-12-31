@@ -31,6 +31,6 @@
 
 .claim .yours { margin: 1rem 0 0; padding-top: 0.8rem; border-top: 1px solid var(--border); }
 @media print {
-  .uk form textarea, .uk .actions, .uk .lede { display: none; }
+  .uk form textarea, .uk .actions, .uk .lede, .uk .cover-panel, .uk #hunt { display: none; }
   .uk .claim { animation: none; break-inside: avoid; }
 }

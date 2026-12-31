@@ -32,7 +32,7 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
 const tidy = (s) => String(s).replace(/\s+/g, ' ').trim();
 /** One spelling per claim, so its fingerprint can be recomputed by anyone. */
-const claimText = (c) => JSON.stringify({ citation: c.citation, name: c.name, year: c.year, quotes: c.quotes });
+const claimText = (c) => JSON.stringify({ citation: c.citation, name: c.name, year: c.year, quotes: c.quotes, source: c.source });
 const seal = (payload) => createHmac('sha256', config.session.secret).update(`cover-offer:${payload}`).digest();
 
 /**
@@ -42,7 +42,7 @@ const seal = (payload) => createHmac('sha256', config.session.secret).update(`co
  */
 export function makeOffer(cite, result, now = Date.now()) {
   if (result.verdict !== 'backed' || !cite.name || !cite.year || cite.separateOpinion) return undefined;
-  const claim = { citation: tidy(result.citation), name: tidy(cite.name), year: cite.year, quotes: cite.quotes.map(tidy) };
+  const claim = { citation: tidy(result.citation), name: tidy(cite.name), year: cite.year, quotes: cite.quotes.map(tidy), ...(result.source?.url && { source: result.source.url }) };
   const payload = Buffer.from(JSON.stringify({ claim, exp: now + OFFER_TTL_MS })).toString('base64url');
   return { claim, token: `${payload}.${seal(payload).toString('base64url')}` };
 }
@@ -188,10 +188,10 @@ export async function listCovers() {
 }
 
 export const GROUNDS = Object.freeze({
-  no_case: 'No case starts at that volume and page',
+  no_case: 'There is no case at that citation',
   wrong_name: 'The case there has a different name',
   wrong_year: 'It was decided in a different year',
-  not_in_opinion: 'The quoted words are not in the court’s opinion',
+  not_in_opinion: 'The quoted words are not in the judgment',
 });
 
 function readEvidence({ ground, explanation, link }, cover) {

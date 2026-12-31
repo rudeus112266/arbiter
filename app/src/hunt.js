@@ -1,4 +1,4 @@
-import { covers, session, claimBlock, day, el } from './coverSetup.js';
+import { covers, session, claimBlock, day, el, moneyLink } from './coverSetup.js';
 import { messageOf } from './errors.js';
 import { $, sentence, setStatus, withBusy } from './ui.js';
 
@@ -26,7 +26,7 @@ function challengeForm(item, { cover, grounds }) {
   const form = el('form', 'stack',
     ...field('What is wrong?', ground),
     ...field('Where should we look, and what is there?', explanation),
-    ...field('Link to the opinion (optional)', link),
+    ...field('Link to the judgment (optional)', link),
     el('p', 'muted small', `You put down $${cover.bond} of test money. If you are right you get it back plus $${cover.reward}. If not, you lose it. A person on our team decides. If nobody has after ${cover.judgeDays} days, you get your $${cover.bond} back. We lose money when you are right, so hold us to it.`),
     el('p', 'muted small', 'Only our team reads what you write here. A public test record keeps your account number and the amounts for good.'),
     el('div', 'actions', send), status);
@@ -85,6 +85,7 @@ async function refresh() {
     return;
   }
   $('lede').textContent = `We put $${cover.amount} of test money behind each of these. Show that one is wrong and we pay you $${cover.reward}.`;
+  $('money').replaceChildren(...(cover.contract ? [moneyLink(cover)] : []));
   $('open').replaceChildren(...(page.covers.length ? page.covers.map((c) => openCard(c, page)) : [el('p', '', 'No citations are covered right now. Come back soon.')]));
   if (!session.getAddress() && !(await session.restore())) return;
   const load = async (options) => {

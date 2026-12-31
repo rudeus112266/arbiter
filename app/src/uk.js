@@ -9,7 +9,12 @@ const EXAMPLE = `In R (on the application of El Gendi) v Camden LBC [2020] EWHC 
 
 See also Huang v SSHD [2007] UKHL 11.`;
 
-const LABEL = { match: 'Confirmed', mismatch: 'The source doesn’t match', unknown: 'We can’t confirm this' };
+const LABEL = { match: 'This is real', mismatch: 'Do not use this', unknown: 'We could not confirm this' };
+const NEXT = {
+  match: 'Read it before you use it. Only you can decide whether it helps your case.',
+  mismatch: 'Take it out, unless you find the right case yourself and read it.',
+  unknown: 'Look for it yourself. If you cannot find it and read it, leave it out.',
+};
 const LOOK = { match: 'backed', mismatch: 'broken', unknown: 'declined' };
 
 const el = (tag, className, ...children) => {
@@ -27,7 +32,7 @@ function quoteBlock(q) {
   return block;
 }
 
-function card(c) {
+function card(c, cover) {
   const node = el('article', `claim ${LOOK[c.status]}`, el('p', 'verdict', LABEL[c.status]), el('h2', '', c.name || c.citation));
   node.append(el('p', 'cite muted small', [c.citation, ...c.also].join(', ')), el('p', 'headline', `${c.headline}.`), ...c.quotes.map(quoteBlock));
   if (c.also.length) node.append(el('p', 'note small muted', `Not checked: ${c.also.join(', ')}.`));
@@ -38,14 +43,15 @@ function card(c) {
     link.rel = 'noopener noreferrer';
     node.append(link);
   }
-  if (c.status === 'match') node.append(el('p', 'yours small', 'Does it support your point? That is for you to read and decide.'));
+  node.append(el('p', 'yours', NEXT[c.status]));
+  if (c.offer && cover?.live) import('./coverPanel.js').then(({ coverPanel }) => node.append(coverPanel(c, cover)));
   return node;
 }
 
 export function summary({ cases, skipped, unattributedQuotes, checkedAt }) {
-  if (cases.length === 0) return 'We found no UK citations. They look like this: Hesham Ali v SSHD [2016] UKSC 60.';
+  if (cases.length === 0) return 'We found no UK cases in that. They look like this: Hesham Ali v SSHD [2016] UKSC 60.';
   const count = (s) => cases.filter((c) => c.status === s).length;
-  const parts = [[count('match'), 'confirmed'], [count('mismatch'), 'did not match'], [count('unknown'), 'not confirmed']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
+  const parts = [[count('match'), 'real'], [count('mismatch'), 'not to use'], [count('unknown'), 'not confirmed']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
   let text = `${cases.length} case${cases.length === 1 ? '' : 's'}: ${parts.join(', ')}. Checked ${new Date(checkedAt).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.`;
   if (skipped) text += ` ${skipped} more not checked: paste them separately.`;
   if (unattributedQuotes) text += ` ${unattributedQuotes} quote${unattributedQuotes === 1 ? '' : 's'} not checked: we could not tell which case ${unattributedQuotes === 1 ? 'it belongs' : 'they belong'} to.`;
@@ -56,7 +62,7 @@ async function check() {
   const text = $('draft').value.trim();
   const status = $('status');
   if (!text) {
-    setStatus(status, 'Paste some citations first.', 'error');
+    setStatus(status, 'Paste what the AI wrote first.', 'error');
     $('draft').focus();
     return;
   }
@@ -64,7 +70,7 @@ async function check() {
   show($('record'), false);
   $('example').disabled = true;
   await withBusy($('go'), 'Checking…', status, async () => {
-    setStatus(status, 'Opening the judgments…');
+    setStatus(status, 'Opening the cases…');
     const res = await fetch(`${BACKEND_URL}/uk/check`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -75,7 +81,7 @@ async function check() {
     const result = await res.json();
     setStatus(status, summary(result), result.cases.length ? 'info' : 'error');
     $('results').replaceChildren(...result.cases.map((c, i) => {
-      const node = card(c);
+      const node = card(c, result.cover);
       node.style.setProperty('--i', i);
       return node;
     }));
@@ -88,3 +94,9 @@ async function check() {
 $('form').addEventListener('submit', (e) => { e.preventDefault(); check(); });
 $('example').addEventListener('click', () => { $('draft').value = EXAMPLE; check(); });
 $('print').addEventListener('click', () => window.print());
+
+fetch(`${BACKEND_URL}/covers`).then((res) => (res.ok ? res.json() : null)).then((body) => {
+  if (!body?.cover?.live) return;
+  show($('hunt'), true);
+  $('privacy').textContent = 'Your text is not stored. Only the citation goes to those sites. If you put test money behind a case, that case and its quotes become public, and we show you exactly what first.';
+}).catch(() => {});

@@ -3,24 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Arbiter — Check every case before you sign</title>
-    <meta name="description" content="Paste your grounds. See which UK cases exist, whether the citation is right, and where the quoted words are." />
+    <title>Arbiter: Did the AI make that case up?</title>
+    <meta name="description" content="Going to court without a lawyer? Paste what the AI wrote and see which UK cases are real." />
     <meta name="theme-color" content="#5b4cf0" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/check.css" />
+    <link rel="stylesheet" href="/src/cover.css" />
   </head>
   <body>
     <main class="app bet uk">
       <header>
         <p class="brand">Arbiter</p>
-        <h1>Check every case before you sign.</h1>
-        <p class="lede">Paste the citations and quotes from your grounds. We open each judgment and show you what it says.</p>
+        <h1>Did the AI make that case up?</h1>
+        <p class="lede">Going to court without a lawyer? Paste what the AI wrote. We open every UK case it names and show you what is really there.</p>
       </header>
 
       <form id="form">
-        <label for="draft" class="visually-hidden">Your citations and quotes</label>
-        <textarea id="draft" rows="7" maxlength="6000" placeholder="Paste citations and quotes. Leave out client details."></textarea>
+        <label for="draft" class="visually-hidden">What the AI wrote</label>
+        <textarea id="draft" rows="7" maxlength="6000" placeholder="Paste it here. Leave out names and private details."></textarea>
         <div class="actions">
           <button id="go" type="submit">Check it</button>
           <button id="example" type="button" class="secondary">Show me an example</button>
@@ -32,10 +33,12 @@
       <div id="record" class="actions hidden"><button id="print" type="button" class="secondary">Print or save this record</button></div>
 
       <footer class="muted small">
-        <p><strong>This is a demo, not legal advice.</strong> It does not replace reading the case.</p>
-        <p>We check that a case exists at the citation, its name, and the quoted words. <strong>We do not check that it supports your point, or that it is still good law.</strong></p>
-        <p>We use the National Archives’ Find Case Law and the Upper Tribunal’s published decisions. Many judgments are in neither, so “can’t confirm” does not mean a case is false.</p>
-        <p>Your text is not stored. Only the citation goes to those sites. Contains public sector information licensed under the Open Justice Licence and the Open Government Licence.</p>
+        <p><strong>This is not legal advice.</strong> We check that a case is real, that it has that name, and that it contains the quoted words. We cannot tell you whether it helps you, or whether it is still the law.</p>
+        <p>We look in the National Archives and the Upper Tribunal’s own site. Some real cases are in neither, so “we could not confirm this” does not mean a case is fake. We do not check Acts of Parliament yet: look those up at <a href="https://www.legislation.gov.uk" target="_blank" rel="noopener noreferrer">legislation.gov.uk</a>.</p>
+        <p>Judges have <a href="https://www.judiciary.uk/guidance-and-resources/use-of-ai-in-courts-and-tribunals-by-people-without-legal-representation/" target="_blank" rel="noopener noreferrer">published advice on using AI in your own case</a>. It asks you to check what AI wrote and to keep a note of how.</p>
+        <p id="privacy">Your text is not stored. Only the citation goes to those sites.</p>
+        <p id="hunt" class="hidden"><a href="/hunt.html">Think we got one wrong? Prove it and get paid in test money.</a></p>
+        <p>Contains public sector information licensed under the Open Justice Licence and the Open Government Licence.</p>
       </footer>
     </main>
     <script type="module" src="/src/uk.js"></script>

@@ -27,6 +27,19 @@ export function el(tag, className, ...children) {
 export const day = (secs) => new Date(secs * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Exactly what is public about a cover, on every page that shows one. */
-export function claimBlock({ citation, name, year, quotes }) {
-  return el('div', 'public-claim', el('strong', '', name), el('p', 'cite small', `${citation} (${year})`), ...quotes.map((q) => el('blockquote', '', `“${q}”`)));
+export function claimBlock({ citation, name, year, quotes, source }) {
+  const block = el('div', 'public-claim', el('strong', '', name), el('p', 'cite small', citation.includes(year) ? citation : `${citation} (${year})`), ...quotes.map((q) => el('blockquote', '', `“${q}”`)));
+  if (source) block.append(outLink('Open the case', source));
+  return block;
 }
+
+export function outLink(text, href) {
+  const link = el('a', 'source small', text);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+/** Where anyone can see that the money is really there. */
+export const moneyLink = ({ contract }) => outLink('See the money held on Stellar’s public test network', `https://stellar.expert/explorer/testnet/contract/${contract}`);

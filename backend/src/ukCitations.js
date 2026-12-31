@@ -1,6 +1,8 @@
 import { locateQuote, closestPassage, quotePieces, passage, tooManyQuotes } from './citations.js';
 import { createUkCases } from './ukCases.js';
 import { logger } from './logger.js';
+import { currentCover } from './claims.js';
+import { makeOffer } from './covers.js';
 
 /**
  * Checks the UK cases in a draft. Three answers:
@@ -210,13 +212,15 @@ export async function checkUkDraft(text, cases = (defaultCases ??= createUkCases
   const { cites, loose } = readUkDraft(text);
   const refused = tooManyQuotes(cites);
   if (refused) return refused;
+  const cover = await currentCover();
   const results = await Promise.all(cites.slice(0, MAX_CASES).map(async (cite) => {
     try {
-      return await checkUkCitation(cite, cases);
+      const found = await checkUkCitation(cite, cases);
+      return cover.live && found.status === 'match' ? { ...found, offer: makeOffer(cite, { ...found, verdict: 'backed' }) } : found;
     } catch (err) {
       logger.warn({ err }, 'UK citation could not be checked');
       return { citation: cite.label, also: cite.also, name: cite.name, status: 'unknown', headline: 'The archive did not answer. Try again', source: null, quotes: [] };
     }
   }));
-  return { checkedAt: now.toISOString(), cases: results, skipped: Math.max(0, cites.length - MAX_CASES), unattributedQuotes: loose };
+  return { cover, checkedAt: now.toISOString(), cases: results, skipped: Math.max(0, cites.length - MAX_CASES), unattributedQuotes: loose };
 }
