@@ -1,3 +1,4 @@
+import { retryRead } from './retryRead.js';
 import { errorFromResponse, isNetworkError } from './errors.js';
 import { pollUntil } from './pollUntil.js';
 
@@ -28,7 +29,8 @@ export function createAccount({
 }) {
   /** { ready, balance }: ready means it can hold this server's USDC. */
   async function load(address) {
-    const res = await fetchFn(`${horizonUrl}/accounts/${address}`, { cache: 'no-store' });
+    // One lost reply must not end someone's first visit.
+    const res = await retryRead(() => fetchFn(`${horizonUrl}/accounts/${address}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }), { tries: 4, sleep });
     if (res.status === 404) return { ready: false, balance: '0' };
     if (!res.ok) throw new Error(`the Stellar network did not answer (${res.status})`);
     const { balances = [] } = await res.json();

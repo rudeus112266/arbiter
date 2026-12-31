@@ -142,3 +142,11 @@ test('a working config is cached; an outage is retried', async () => {
   await c.loadConfig();
   assert.equal(calls, 2);
 });
+
+test('a lost or slow reply about the account is asked for again', async () => {
+  const slow = () => { throw new DOMException('signal timed out', 'TimeoutError'); };
+  const { account, calls } = make({ '/accounts/': [drop, slow, holding(['USDC', ISSUER, '3'])] });
+  assert.deepEqual(await account.load('GME'), { ready: true, balance: '3' });
+  assert.equal(calls.length, 3);
+  await assert.rejects(make({ '/accounts/': drop }).account.load('GME'), /Failed to fetch/);
+});

@@ -8,7 +8,7 @@ export async function retryRead(read, { tries = 5, delayMs = 1500, sleep = (ms) 
     try {
       return await read();
     } catch (err) {
-      const passing = /account not found|failed to fetch|fetch failed|network ?error|load failed|timeout|status code (429|5\d\d)/i.test(err?.message || '');
+      const passing = /account not found|failed to fetch|fetch failed|network ?error|load failed|timeout|timed out|status code (429|5\d\d)/i.test(err?.message || '');
       if (!passing || attempt >= tries) throw err;
       await sleep(delayMs);
     }
