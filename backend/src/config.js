@@ -143,6 +143,12 @@ export const config = Object.freeze({
       max: num(process.env.CLAIMS_RATE_LIMIT_MAX, 20),
       windowMs: num(process.env.CLAIMS_RATE_LIMIT_WINDOW_MS, 60_000),
     }),
+    // One paste can open 12 judgments, and the archive limits this server to
+    // 1,000 requests in five minutes: no visitor may use most of that.
+    uk: Object.freeze({
+      max: num(process.env.UK_RATE_LIMIT_MAX, 10),
+      windowMs: num(process.env.UK_RATE_LIMIT_WINDOW_MS, 5 * 60_000),
+    }),
     push: Object.freeze({
       max: num(process.env.PUSH_RATE_LIMIT_MAX, 10),
       windowMs: num(process.env.PUSH_RATE_LIMIT_WINDOW_MS, 60_000),

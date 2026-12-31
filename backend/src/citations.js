@@ -153,6 +153,22 @@ function partiesFound(parties, entry) {
 
 const isWordChar = (c) => /[\p{L}\p{N}]/u.test(c);
 
+/** Remembers the latest answer: every quote from one case searches the same
+ * long judgment, and preparing it is the slow part. */
+function lastResult(fn) {
+  let key;
+  let value;
+  return (text) => {
+    if (text !== key) { value = fn(text); key = text; }
+    return value;
+  };
+}
+
+/** Quotes checked per paste. Each one is a search through a whole judgment. */
+export const MAX_QUOTES = 30;
+export const tooManyQuotes = (cites) => (cites.reduce((n, c) => n + c.quotes.length, 0) > MAX_QUOTES
+  ? { error: `That is more than ${MAX_QUOTES} quotes. Paste part of the draft at a time` } : null);
+
 /** Letters and digits only, with a way back to where each one came from.
  * Ignoring spaces and hyphens rides out line-break hyphens in scans. */
 function squash(text) {
@@ -166,6 +182,7 @@ function squash(text) {
   }
   return { letters, at, text };
 }
+const squashCase = lastResult(squash);
 
 /** Not part of a longer word: "constitutional" is not a quotation of
  * "unconstitutional", nor of "non-constitutional" or "un-\nconstitutional". */
@@ -185,32 +202,51 @@ export function quotePieces(quote) {
 
 const MAX_GAP = 600;
 
-/** Finds the quotation in `text`; returns the span in the original, or null. */
+/** Every place a piece stands as whole words. Kept with the text, so a paste
+ * full of repeated pieces is one search each. */
+function places(hay, piece) {
+  hay.found ??= new Map();
+  if (!hay.found.has(piece)) {
+    const starts = [];
+    for (let p = hay.letters.indexOf(piece); p !== -1; p = hay.letters.indexOf(piece, p + 1)) {
+      if (onWordEdges(hay, p, p + piece.length)) starts.push(p);
+    }
+    hay.found.set(piece, starts);
+  }
+  return hay.found.get(piece);
+}
+
+/** Finds the quotation in `text`; returns the span in the original, or null.
+ * One pass per piece, keeping only the nearest place the piece before it could
+ * end: trying every combination would let one paste stall the server. */
 export function locateQuote(quote, text) {
   const pieces = quotePieces(quote);
   if (pieces.length === 0) return null;
-  const hay = squash(text);
-  const search = (i, min, max) => {
-    if (i === pieces.length) return min;
-    for (let p = hay.letters.indexOf(pieces[i], min); p !== -1 && p <= max; p = hay.letters.indexOf(pieces[i], p + 1)) {
-      const end = p + pieces[i].length;
-      if (!onWordEdges(hay, p, end)) continue;
-      const rest = search(i + 1, end, end + MAX_GAP);
-      if (rest !== null) { if (i === 0) search.start = p; return rest; }
+  const hay = squashCase(text);
+  let reach = places(hay, pieces[0]).map((p) => ({ start: p, end: p + pieces[0].length }));
+  for (const piece of pieces.slice(1)) {
+    const next = [];
+    let k = -1;
+    for (const p of places(hay, piece)) {
+      while (k + 1 < reach.length && reach[k + 1].end <= p) k += 1;
+      if (k >= 0 && p - reach[k].end <= MAX_GAP) next.push({ start: reach[k].start, end: p + piece.length });
     }
-    return null;
-  };
-  const end = search(0, 0, Infinity);
-  if (end === null) return null;
-  return { start: hay.at[search.start], end: hay.at[end - 1] + 1, altered: pieces.length > 1 || /\[/.test(quote) };
+    if (next.length === 0) return null;
+    reach = next;
+  }
+  if (reach.length === 0) return null;
+  const { start, end } = reach[0];
+  return { start: hay.at[start], end: hay.at[end - 1] + 1, altered: pieces.length > 1 || /\[/.test(quote) };
 }
 
 /** The passage sharing most words with the quotation, for showing what the
  * opinion really says. */
+const splitWords = (s) => [...s.matchAll(/[\p{L}\p{N}]+/gu)].map((w) => ({ w: w[0].toLowerCase(), i: w.index, end: w.index + w[0].length }));
+const wordsOf = lastResult(splitWords);
+
 export function closestPassage(quote, text) {
-  const words = (s) => [...s.matchAll(/[\p{L}\p{N}]+/gu)].map((w) => ({ w: w[0].toLowerCase(), i: w.index, end: w.index + w[0].length }));
-  const want = words(quote);
-  const hay = words(text);
+  const want = splitWords(quote);
+  const hay = wordsOf(text);
   const n = Math.min(want.length, hay.length);
   if (n < 4) return null;
   const need = new Map();

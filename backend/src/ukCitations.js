@@ -1,4 +1,4 @@
-import { locateQuote, closestPassage, quotePieces, passage } from './citations.js';
+import { locateQuote, closestPassage, quotePieces, passage, tooManyQuotes } from './citations.js';
 import { createUkCases } from './ukCases.js';
 import { logger } from './logger.js';
 
@@ -21,14 +21,16 @@ const NOT_HELD = { UKHL: 'House of Lords judgments', UKAIT: 'Asylum and Immigrat
 function whereIs(court, suffix) {
   const c = court.toUpperCase().replace(/\s+/g, ' ');
   const s = (suffix || '').toLowerCase();
+  if (c === 'EWFC' && s === 'b') return { path: 'ewfc/b' };
+  if (c === 'EWCOP' && /^t[123]$/.test(s)) return { path: `ewcop/${s}` };
   if (PLAIN[c]) return { path: PLAIN[c] };
   if (NOT_HELD[c]) return { why: `We cannot look up ${NOT_HELD[c]}` };
   if (c === 'EWHC') return DIVISION[s] ? { path: `ewhc/${DIVISION[s]}` } : { why: 'Add the court’s division, such as (Admin), and we can look it up' };
-  if (c === 'UKUT') return s && !CHAMBER[s] ? { why: `We cannot look up (${suffix}) decisions` } : { path: `ukut/${CHAMBER[s] || 'iac'}` };
+  if (c === 'UKUT') return s && !CHAMBER[s] ? { why: `We cannot look up (${suffix}) decisions` } : { path: `ukut/${CHAMBER[s] || 'iac'}`, guessed: !s };
   return FIRST_TIER[s] ? { path: `ukftt/${FIRST_TIER[s]}` } : { why: 'We cannot look up this First-tier Tribunal decision' };
 }
 
-const NEUTRAL = /\[(\d{4})\]\s*(UKSC|UKPC|UKHL|EWCA\s+Civ|EWCA\s+Crim|EWCA|EWHC|UKUT|UKAIT|UKIAT|EWCOP|EWFC|CSIH|CSOH|UKFTT|NICA)\s*(\d{1,5})\b(?:\s*\(([A-Za-z]{1,8})\))?/gi;
+const NEUTRAL = /\[(\d{4})\]\s*(UKSC|UKPC|UKHL|EWCA\s+Civ|EWCA\s+Crim|EWCA|EWHC|UKUT|UKAIT|UKIAT|EWCOP|EWFC|CSIH|CSOH|UKFTT|NICA)\s*(\d{1,5})\b(?:\s*\(([A-Za-z]{1,8}|T[123])\))?/gi;
 const REPORT = /(?:\[(?:18|19|20)\d{2}\]|\((?:18|19|20)\d{2}\))\s*(?:\d{1,3}\s+)?(?:AC|WLR|QB|KB|Ch|Fam|All\s?ER(?:\s?\(D\))?|Imm\s?AR|INLR|EHRR|ECR|FLR|HLR|LGR|ICR|IRLR|Cr\s?App\s?R)\s+\d{1,5}\b/g;
 const SMALL = new Set(['of', 'the', 'and', '&', 'for', 'on', 'application', 'ex', 'p', 'parte', 'v', 'v.', 'vs', 'others', 'another', 'ors', 'anor', 'by', 'his', 'her', 'litigation', 'friend', 'to', 'in', 're', 'a']);
 
@@ -79,7 +81,16 @@ export function findUkCitations(text) {
   for (const c of cites) {
     const pin = /^,?\s*(?:at\s+)?(?:\[(\d{1,4})\]|(?:at\s+)?para(?:graph|s)?\.?\s*(\d{1,4}))/i.exec(text.slice(c.end, c.end + 40));
     c.pin = pin ? pin[1] || pin[2] : null;
+    c.pins = pin ? [[Number(c.pin), Number(c.pin)]] : [];
     if (pin) c.end += pin[0].length;
+    // "[1]-[3]", "[12] and [14]", "paras 5 to 7", but not the year of the next citation.
+    for (let m; pin && (m = /^\s*(-|–|—|to\b|and\b|&|,)\s*(?:\[(\d{1,3})\]|(\d{1,3})\b(?!\s*[\])]))/.exec(text.slice(c.end, c.end + 20)));) {
+      const n = Number(m[2] || m[3]);
+      if (/^[-–—t]/.test(m[1])) c.pins.at(-1)[1] = n;
+      else if (m[2]) c.pins.push([n, n]);
+      else break;
+      c.end += m[0].length;
+    }
   }
   return cites;
 }
@@ -175,6 +186,8 @@ export async function checkUkCitation(cite, cases) {
   if (!cite.name) return { ...out, headline: `This citation is ${doc.names[0]}. Add the case name to your draft so we can compare` };
   let same = compareNames(cite.name, doc.names);
   if (same === 'no' && namedNearby(cite.before || cite.name, doc.names)) same = 'part';
+  // Each chamber numbers its own decisions, so ours may be the wrong one.
+  if (same === 'no' && cite.guessed) return { ...out, source: null, headline: 'Add the chamber, such as (IAC) or (AAC), and we can look it up' };
   if (same === 'no') return { ...out, status: 'mismatch', headline: `This citation belongs to a different case: ${doc.names[0]}` };
   out.quotes = cite.quotes.map((q) => checkUkQuote(q, doc));
   const doubts = [];
@@ -183,7 +196,7 @@ export async function checkUkCitation(cite, cases) {
     if (!doc.paras.some((p) => p.num === cite.pin)) doubts.push(`We found no paragraph ${cite.pin}`);
     else {
       const at = out.quotes.filter((q) => q.status === 'match' && q.para);
-      if (at.length && at.every((q) => q.para !== cite.pin)) doubts.push(`The words are in paragraph ${at[0].para}, not ${cite.pin}`);
+      if (at.length && at.every((q) => !cite.pins.some(([a, b]) => Number(q.para) >= a && Number(q.para) <= b))) doubts.push(`The words are in paragraph ${at[0].para}, not ${cite.pin}`);
     }
   }
   if (out.quotes.some((q) => q.status === 'mismatch')) return { ...out, status: 'mismatch', headline: 'The case is real, but a quote is not in it' };
@@ -195,6 +208,8 @@ export async function checkUkCitation(cite, cases) {
 let defaultCases;
 export async function checkUkDraft(text, cases = (defaultCases ??= createUkCases()), now = new Date()) {
   const { cites, loose } = readUkDraft(text);
+  const refused = tooManyQuotes(cites);
+  if (refused) return refused;
   const results = await Promise.all(cites.slice(0, MAX_CASES).map(async (cite) => {
     try {
       return await checkUkCitation(cite, cases);

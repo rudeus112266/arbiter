@@ -105,6 +105,88 @@ test('the record is dated, long lists say what was left out, and hostile text st
   }
 });
 
+const answering = (xml) => ({ fetchFn: async () => ({ ok: true, status: 200, text: async () => xml }) });
+test('a missing chamber never becomes an accusation', async () => {
+  const xml = '<FRBRname value="Khan (deportation) Pakistan"/><uk:cite>[2010] UKUT 454 (IAC)</uk:cite><judgmentBody/>';
+  const ask = async (t) => (await checkUkDraft(t, createUkCases(answering(xml)))).cases[0];
+  assert.equal((await ask('SSJ v RB [2010] UKUT 454')).status, 'unknown');
+  assert.equal((await ask('SSJ v RB [2010] UKUT 454 (IAC)')).status, 'mismatch');
+  assert.equal((await ask('Khan (deportation) Pakistan [2010] UKUT 454')).status, 'match');
+});
+
+test('no text to search is not a missing quote', async () => {
+  const empty = createUkCases(answering('<FRBRname value="Smith v Jones"/><uk:cite>[2016] UKSC 60</uk:cite><judgmentBody></judgmentBody>'));
+  assert.equal((await checkUkDraft('“these are the real words of it” Smith v Jones [2016] UKSC 60', empty)).cases[0].status, 'unknown');
+});
+
+test('one site being down does not hide a case the other has', async () => {
+  const xml = '<FRBRname value="Khan (deportation) Pakistan"/><uk:cite>[2019] UKUT 45 (IAC)</uk:cite><judgmentBody/>';
+  const site = (archive) => createUkCases({ archiveUrl: 'https://a', tribunalUrl: 'https://t', fetchFn: async (u) => (u.startsWith('https://t') ? new Response('', { status: 503 }) : new Response(xml, { status: archive })) });
+  const where = { path: 'ukut/iac', year: '2019', number: 45 };
+  assert.match((await site(200).find(where)).url, /^https:\/\/a/);
+  await assert.rejects(site(404).find(where), /503/);
+});
+
+test('courts with their own addresses', () => {
+  const path = (t) => findUkCitations(t)[0].path;
+  assert.equal(path('A v B [2024] EWFC 12 (B)'), 'ewfc/b');
+  assert.equal(path('A v B [2024] EWFC 12'), 'ewfc');
+  assert.equal(path('A v B [2025] EWCOP 5 (T2)'), 'ewcop/t2');
+});
+
+test('several paragraphs can be cited at once', async () => {
+  const pins = (t) => findUkCitations(t)[0].pins;
+  assert.deepEqual(pins('A v B [2016] UKSC 60 at [1]-[3]'), [[1, 3]]);
+  assert.deepEqual(pins('A v B [2016] UKSC 60 at paras 5 to 7'), [[5, 7]]);
+  assert.deepEqual(pins('A v B [2016] UKSC 60 at [12] and [14]'), [[12, 12], [14, 14]]);
+  assert.equal(findUkCitations('A v B [2016] UKSC 60 at [1], [2017] UKSC 5').length, 2);
+  const words = '“not a complete code ‘for all purposes’”';
+  const status = async (at) => (await checkUkDraft(`${words} ${ALI} at ${at}`, cases)).cases[0].status;
+  assert.equal(await status('[1]-[46]'), 'match');
+  assert.equal(await status('[1]-[2]'), 'unknown');
+});
+
+test('a quote broken into many short pieces cannot stall the server', async () => {
+  const body = `<p>${'a b the cat a sat on a mat '.repeat(4000)}</p>`;
+  const long = createUkCases(answering(`<FRBRname value="Smith v Jones"/><uk:cite>[2016] UKSC 60</uk:cite><judgmentBody>${body}</judgmentBody>`));
+  for (const quote of [`“${'a … '.repeat(400)}zebra”`, '“a … b … the … a … zebra” '.repeat(30)]) {
+    const from = process.cpuUsage();
+    await checkUkDraft(`Smith v Jones [2016] UKSC 60 ${quote}`, long);
+    const { user } = process.cpuUsage(from);
+    assert.ok(user < 3_000_000, `${user / 1000}ms`);
+  }
+});
+
+test('many quotes from a long judgment stay quick, and too many are refused', async () => {
+  const body = Array.from({ length: 3000 }, (_, i) => `<num>${i + 1}.</num><p>the court considered the matter of removal and the rights of the appellant under article ${i} of the convention in detail again</p>`).join('');
+  const long = createUkCases(answering(`<FRBRname value="Smith v Jones"/><uk:cite>[2016] UKSC 60</uk:cite><judgmentBody>${body}</judgmentBody>`));
+  const draft = (n) => `Smith v Jones [2016] UKSC 60 ${'“court rights the zebra of removal matter” '.repeat(n)}`;
+  // Processor time, not the clock: other programs must not fail this test.
+  const from = process.cpuUsage();
+  assert.equal((await checkUkDraft(draft(30), long)).cases[0].quotes.length, 30);
+  const { user } = process.cpuUsage(from);
+  assert.ok(user < 1_200_000, `${user / 1000}ms`);
+  assert.match((await checkUkDraft(draft(31), long)).error, /more than 30 quotes/);
+});
+
+test('judgments are kept an hour, and the archive is never sent more than its limit', async () => {
+  let at = 0;
+  let calls = 0;
+  const c = createUkCases({ now: () => at, fetchFn: async () => { calls += 1; return { ok: false, status: 404 }; } });
+  const ask = (number) => c.find({ path: 'uksc', year: '2026', number });
+  await ask(1); await ask(1);
+  assert.equal(calls, 1);
+  at += 61 * 60_000;
+  await ask(1);
+  assert.equal(calls, 2);
+  for (let n = 2; n <= 800; n += 1) await ask(n);
+  await assert.rejects(ask(9999), /budget/);
+  assert.equal(calls, 801);
+  at += 6 * 60_000;
+  await ask(9999);
+  assert.equal(calls, 802);
+});
+
 test('readers survive pages they do not understand', () => {
   for (const s of ['', '<html>', '<num>1.</num>', '&#99999999999;']) { readXml(s); readTribunalPage(s); }
 });

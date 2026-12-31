@@ -1,4 +1,4 @@
-import { readDraft, checkCitation } from './citations.js';
+import { readDraft, checkCitation, tooManyQuotes } from './citations.js';
 import { createArchive } from './caselaw.js';
 import { logger } from './logger.js';
 
@@ -11,6 +11,8 @@ const defaultArchive = createArchive();
 
 export async function checkDraft(text, archive = defaultArchive) {
   const { cites, loose } = readDraft(text);
+  const refused = tooManyQuotes(cites);
+  if (refused) return refused;
   const claims = await Promise.all(cites.slice(0, MAX_CITATIONS).map(async (cite) => {
     try {
       return await checkCitation(cite, archive);

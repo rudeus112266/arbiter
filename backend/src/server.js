@@ -189,11 +189,12 @@ app.get('/stats', async (req, res) => {
 
 // Checks the legal citations in a pasted draft against the opinions
 // themselves. The text is not stored or logged.
-for (const [route, check] of [['/claims/check', checkDraft], ['/uk/check', checkUkDraft]]) app.post(route, rateLimited('claims', byIp), async (req, res) => {
+for (const [route, limit, check] of [['/claims/check', 'claims', checkDraft], ['/uk/check', 'uk', checkUkDraft]]) app.post(route, rateLimited(limit, byIp), async (req, res) => {
   const { text } = req.body || {};
   if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'body.text (string) is required' });
   if (text.length > MAX_DRAFT) return res.status(400).json({ error: `body.text must be at most ${MAX_DRAFT} characters` });
-  res.json(await check(text));
+  const result = await check(text);
+  res.status(result.error ? 400 : 200).json(result);
 });
 
 // ---------------------------------------------------------------------
