@@ -8,11 +8,23 @@
  * genuine: a real case, so the challenge is rejected and the hunter loses the bond.
  * planted: run the server with UK_ARCHIVE_URL=http://127.0.0.1:4699. This script
  * then plays an archive that wrongly lists a case, and the hunter must be paid.
+ * Restart that server before a second planted run: it remembers judgments for an hour.
  */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium, devices } from '@playwright/test';
-import { api, ok, step, usdc } from './lib.mjs';
+import { api, ok, step, usdc as readUsdc } from './lib.mjs';
+
+/** Only a read, so a dropped connection is worth another look. */
+async function usdc(address, tries = 5) {
+  try {
+    return await readUsdc(address);
+  } catch (err) {
+    if (tries <= 1) throw err;
+    await new Promise((r) => setTimeout(r, 2000));
+    return usdc(address, tries - 1);
+  }
+}
 
 const BASE = process.env.BACKEND_URL;
 const [mode, shots] = process.argv.slice(2);

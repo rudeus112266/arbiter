@@ -35,9 +35,9 @@ and paying them to find mistakes gets you the mistakes.
 
 | On testnet | |
 |---|---|
-| `claim-cover` contract | [`CB4DRITI…WS3AQY`](https://stellar.expert/explorer/testnet/contract/CB4DRITILD44XVPIMFPVFFAN6QZLYODODKTFQJIJMOO4RGOK5LWS3AQY) |
-| A challenge that failed, on a real case | [the decision on Stellar](https://stellar.expert/explorer/testnet/tx/491f4da16aaaccf1c121f2c222845de46def40d330d7165c45cac36f32314e1e) |
-| A challenge that won, on an error we planted | [the payout on Stellar](https://stellar.expert/explorer/testnet/tx/9b13d3ab6409b8837ec9bb1adb683a3795b31c14141062a95e30ffe4da97a286) |
+| `claim-cover` contract | [`CC6UQOIB…WH6C4DU`](https://stellar.expert/explorer/testnet/contract/CC6UQOIBRMLJCTBNVYAZMVFZANMKODB7N66IXD65IYQYI2M7FWH6C4DU) |
+| A challenge that failed, on a real case | [the decision on Stellar](https://stellar.expert/explorer/testnet/tx/7ca1535000eda232c6de78cf0060f22c49998b3967acb6793b959f186c501375) |
+| A challenge that won, on an error we planted | [the payout on Stellar](https://stellar.expert/explorer/testnet/tx/edcf5b256590bbcff649ba2cafa5039a5822f5fa872a8143e65f8e0705e9d6e3) |
 
 The planted run is a drill: we fed the checker a false record on purpose, to prove a hunter really gets paid.
 
