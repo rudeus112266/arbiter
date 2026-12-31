@@ -19,7 +19,8 @@ export STELLAR_RPC_URL=${STELLAR_RPC_URL:-https://soroban-testnet.stellar.org}
 export STELLAR_NETWORK_PASSPHRASE=$NETWORK_PASSPHRASE
 export STELLAR_ACCOUNT=$PLATFORM_SECRET # from the environment, so it is never on a command line
 
-stellar contract build --package claim-cover --out-dir target/testnet-stack >&2
+WASM=${CLAIM_COVER_WASM:-target/testnet-stack/claim_cover.wasm} # set CLAIM_COVER_WASM to use a build you already have
+[ -n "${CLAIM_COVER_WASM:-}" ] || stellar contract build --package claim-cover --out-dir target/testnet-stack >&2
 TERMS=$(cd backend && node -e '
   const { Keypair } = require("@stellar/stellar-sdk");
   const me = Keypair.fromSecret(process.env.PLATFORM_SECRET);
@@ -35,7 +36,7 @@ exists() { stellar contract invoke --id "$CONTRACT" --send=no -- get_terms > /de
 funded() { stellar contract invoke --id "$CONTRACT" --send=no -- get_pool 2>/dev/null | grep -q '"free":"[1-9]'; }
 
 # The public RPC can lose a reply after a transaction landed, so look first.
-for i in 1 2 3; do exists && break; stellar contract deploy --wasm target/testnet-stack/claim_cover.wasm --salt "$SALT" -- --terms "$TERMS" >&2 || sleep 3; done
+for i in 1 2 3; do exists && break; stellar contract deploy --wasm "$WASM" --salt "$SALT" -- --terms "$TERMS" >&2 || sleep 3; done
 exists
 for i in 1 2 3; do funded && break; stellar contract invoke --id "$CONTRACT" -- fund --from "$PLATFORM_ADDRESS" --amount "${POOL}0000000" >&2 || sleep 3; done
 funded

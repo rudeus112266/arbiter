@@ -19,6 +19,10 @@ page numbers inside the opinion, and second citations to the same case. We do
 not offer cover when the draft gives no year, or says the words come from a
 dissent or concurrence, because then the promise above would not fit.
 
+For a UK case the promise is the same, with the neutral citation in place of volume and page, and
+the published judgment in place of the court's opinion. Only a case we marked "This is real" can be
+covered: the name matched, and so did every quote we checked.
+
 ## What proves it wrong
 
 The published opinion in the cited reporter. A hunter picks one ground (no such
