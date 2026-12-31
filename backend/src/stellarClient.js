@@ -67,13 +67,13 @@ export const RPC_READ_RETRY = {
  * question, so it must fail fast enough to still hit the fail-closed
  * refund fallback promptly, not retry indefinitely.
  */
-async function runInvokeAsAdmin(method, scValArgs) {
+async function runInvokeAsAdmin(method, scValArgs, contractId) {
   return withRetry(
     async () => {
       const srv = getServer();
       const admin = getAdminKeypair();
       const account = await withRetry(() => srv.getAccount(admin.publicKey()), { ...RPC_READ_RETRY, label: 'rpc.getAccount' });
-      const contract = new Contract(config.contractId);
+      const contract = new Contract(contractId);
 
       const tx = new TransactionBuilder(account, { fee: '1000000', networkPassphrase: config.networkPassphrase })
         .addOperation(contract.call(method, ...scValArgs))
@@ -145,8 +145,8 @@ export function createSerialQueue() {
  * the inner transaction's sequence, not the platform's. */
 export const serializePlatformTx = createSerialQueue();
 
-function invokeAsAdmin(method, scValArgs) {
-  return serializePlatformTx(() => runInvokeAsAdmin(method, scValArgs));
+export function invokeAsAdmin(method, scValArgs, contractId = config.contractId) {
+  return serializePlatformTx(() => runInvokeAsAdmin(method, scValArgs, contractId));
 }
 
 export async function resolveQuestion(questionId, matchingWorkerAddresses, losingWorkerAddresses = []) {
@@ -186,11 +186,11 @@ export function decodeStatus(raw) {
   return String(raw).toLowerCase();
 }
 
-async function simulateReadOnly(method, scValArgs = []) {
+export async function simulateReadOnly(method, scValArgs = [], contractId = config.contractId) {
   return withRetry(
     async () => {
       const srv = getServer();
-      const contract = new Contract(config.contractId);
+      const contract = new Contract(contractId);
       // Simulation-only calls need a source account for a well-formed envelope
       // but never actually sign or submit, so any funded-looking public key works.
       const simSourceKey = config.platformAddress || Keypair.random().publicKey();

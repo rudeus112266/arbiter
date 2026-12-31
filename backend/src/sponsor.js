@@ -232,16 +232,16 @@ function onboardCanBeRebuilt(err) {
 // tx must already carry the caller's own signature).
 // ---------------------------------------------------------------------
 
-function expectedHostFunctionBytes(functionName, args) {
+function expectedHostFunctionBytes(functionName, args, contractId) {
   const invokeArgs = new xdr.InvokeContractArgs({
-    contractAddress: new Address(config.contractId).toScAddress(),
+    contractAddress: new Address(contractId).toScAddress(),
     functionName,
     args,
   });
   return xdr.HostFunction.hostFunctionTypeInvokeContract(invokeArgs).toXDR('raw');
 }
 
-function assertSingleMatchingInvocation(tx, label, functionName, args) {
+function assertSingleMatchingInvocation(tx, label, functionName, args, contractId) {
   const ops = tx.operations;
   if (!ops || ops.length !== 1) {
     throw new Error(`${label}: expected exactly one operation in the submitted transaction`);
@@ -252,17 +252,17 @@ function assertSingleMatchingInvocation(tx, label, functionName, args) {
   }
 
   const actualBytes = op.func.toXDR('raw');
-  const expectedBytes = expectedHostFunctionBytes(functionName, args);
+  const expectedBytes = expectedHostFunctionBytes(functionName, args, contractId);
   if (!actualBytes.equals(expectedBytes)) {
     throw new Error(`${label}: transaction does not match the expected ${functionName}() call for this contract`);
   }
 }
 
-async function relayFeeBump(signedInnerXdr, label, functionName, args) {
+export async function relayFeeBump(signedInnerXdr, label, functionName, args, contractId = config.contractId) {
   const innerTx = TransactionBuilder.fromXDR(signedInnerXdr, config.networkPassphrase);
   // Deliberately OUTSIDE the retry below: a deterministic validation check
   // must fail once and immediately, not get retried against unchanged input.
-  assertSingleMatchingInvocation(innerTx, label, functionName, args);
+  assertSingleMatchingInvocation(innerTx, label, functionName, args, contractId);
 
   const admin = getAdminKeypair();
   const feeBumpTx = TransactionBuilder.buildFeeBumpTransaction(admin, BASE_FEE, innerTx, config.networkPassphrase);

@@ -1,4 +1,4 @@
-import { Keypair, Networks } from '@stellar/stellar-sdk';
+import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk';
 
 function addressOf(secret) {
   try {
@@ -22,6 +22,9 @@ export function reviewConfig(config, env = process.env) {
 
   if (production && !env.SESSION_SECRET && !config.demoOnly) {
     fatal.push('SESSION_SECRET is not set. Every restart would log out all users, and replicas would reject each other\'s logins. Set it to the output of: openssl rand -hex 32');
+  }
+  if (config.cover.enabled && config.networkPassphrase !== Networks.TESTNET) {
+    fatal.push('COVER_ENABLED=true works on Stellar testnet only: the payout is built for test money');
   }
   if (config.demoOnly) {
     return { fatal, problems, off: ['DEMO_ONLY=true: only the free sandbox is available, no payments, logins or workers'] };
@@ -48,6 +51,13 @@ export function reviewConfig(config, env = process.env) {
   if (!config.faucet.enabled) off.push('the test USDC faucet (FAUCET_ENABLED)');
   else if (config.networkPassphrase !== Networks.TESTNET || !config.platformAddress || config.usdc.issuer !== config.platformAddress) {
     problems.push('FAUCET_ENABLED=true is ignored: the faucet only works on testnet with USDC_ASSET_ISSUER equal to PLATFORM_ADDRESS');
+  }
+
+  if (!config.cover.enabled) off.push('the payout behind backed citations (COVER_ENABLED)');
+  else {
+    if (!StrKey.isValidContract(config.cover.contractId)) problems.push('COVER_ENABLED=true is ignored: COVER_CONTRACT_ID is not a contract address');
+    if (!config.redisUrl) problems.push('COVER_ENABLED without REDIS_URL: a restart forgets which citations are covered, so hunters cannot see them. The money stays safe in the contract');
+    if (!config.admin.token) problems.push('COVER_ENABLED without ADMIN_TOKEN: nobody can judge a challenge');
   }
 
   if (production) {

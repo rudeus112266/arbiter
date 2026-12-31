@@ -1,6 +1,7 @@
 import { BACKEND_URL } from './backendUrl.js';
 import { errorFromResponse } from './errors.js';
 import { $, setStatus, withBusy } from './ui.js';
+import { showMoney } from './moneyNote.js';
 
 // The third case is the best known of those ChatGPT invented in Mata v.
 // Avianca (S.D.N.Y. 2023). The second quote is real, but from the dissent.
@@ -35,6 +36,7 @@ function quoteBlock(q) {
 function card(claim, cover) {
   const node = el('article', `claim ${claim.verdict}`, verdictLine(claim, cover));
   if (claim.verdict === 'backed' && !cover.live) node.append(el('p', 'demo-note muted small', 'Demo: no real money is behind this yet.'));
+  if (claim.verdict === 'backed' && cover.live) node.append(el('p', 'demo-note muted small', 'This is test money. It has no real value.'));
   node.append(el('h2', '', claim.name || claim.citation), el('p', 'cite muted small', claim.citation + (claim.year ? ` (${claim.year})` : '')), el('p', 'headline', claim.headline));
   node.append(...claim.quotes.map(quoteBlock));
   if (claim.checks.length) {
@@ -47,6 +49,7 @@ function card(claim, cover) {
     link.rel = 'noopener noreferrer';
     node.append(link);
   }
+  if (claim.offer) import('./coverPanel.js').then(({ coverPanel }) => node.append(coverPanel(claim, cover)));
   return node;
 }
 
@@ -80,6 +83,7 @@ async function check() {
     }).catch(() => { throw new Error('we could not reach the server. Check your connection and try again'); });
     if (!res.ok) throw await errorFromResponse(res, 'the check failed. Please try again');
     const result = await res.json();
+    showMoney(result.cover);
     setStatus(status, summary(result), result.claims.length ? 'info' : 'error');
     $('results').replaceChildren(...result.claims.map((c, i) => {
       const node = card(c, result.cover);

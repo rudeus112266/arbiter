@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["contracts/oracle-escrow"]
+members = ["contracts/oracle-escrow", "contracts/claim-cover"]
 
 [profile.release]
 opt-level = "z"

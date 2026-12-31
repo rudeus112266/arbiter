@@ -61,6 +61,9 @@ import { logger, httpLogger } from './logger.js';
 import { trackWork, whenIdle, inflightCount } from './inflight.js';
 import { checkDraft, MAX_DRAFT } from './claims.js';
 import { checkUkDraft } from './ukCitations.js';
+import { registerCoverRoutes } from './coverRoutes.js';
+import { startCoverSweep } from './covers.js';
+import { checkCoverContract } from './coverChain.js';
 import { reviewConfig } from './startupCheck.js';
 import { securityHeaders } from './securityHeaders.js';
 import { forwardAsyncErrors, requireStellarAddress, notFoundHandler, errorHandler } from './httpSafety.js';
@@ -98,7 +101,7 @@ app.use(cors(config.allowedOrigins.includes('*') ? { origin: '*' } : { origin: c
 // The built app at / and the landing page at /welcome/, same origin as the
 // API. Ahead of the demo-only gate below: pages are harmless, and the demo
 // needs them.
-app.use(express.static(path.join(__dirname, '../../app/dist'), { dotfiles: 'ignore' }));
+app.use(express.static(path.join(__dirname, '../../app/dist'), { dotfiles: 'ignore', index: config.homePage }));
 app.use('/welcome', express.static(path.join(__dirname, '../../landing'), { dotfiles: 'ignore' }));
 
 // Keyless public demo: without a contract, POST /oracle would still hand out
@@ -862,6 +865,9 @@ app.post('/anchor/report', rateLimited('push', byIp), async (req, res) => {
   }
 });
 
+// The payout behind a backed citation, and the people who hunt for wrong ones.
+registerCoverRoutes(app, { rateLimited, byIp });
+
 app.use(notFoundHandler);
 app.use(errorHandler);
 
@@ -876,6 +882,7 @@ if (review.fatal.length > 0) {
 }
 
 let stopRecovery = async () => {};
+let stopCoverSweep = async () => {};
 
 const server = app.listen(config.port, () => {
   if (config.demoOnly && !process.env.TRUST_PROXY) {
@@ -894,6 +901,8 @@ const server = app.listen(config.port, () => {
     stopRecovery = startRecovery();
     checkContractInterface(); // reports to the log; never holds up startup
   }
+  stopCoverSweep = startCoverSweep();
+  checkCoverContract();
 });
 
 /**
@@ -912,7 +921,7 @@ async function shutdown(signal) {
   logger.info({ signal, inflight: inflightCount() }, 'shutting down');
 
   const closed = new Promise((resolve) => server.close(resolve));
-  const recoveryDone = stopRecovery();
+  const recoveryDone = Promise.all([stopRecovery(), stopCoverSweep()]);
   drainDispatch();
   // close() only waits for keep-alive connections; it doesn't end them.
   const hangUp = setInterval(() => server.closeIdleConnections(), 100);

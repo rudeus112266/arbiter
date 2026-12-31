@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.mjs';
 
-const pages = ['/', '/check.html', '/uk.html', '/dashboard.html', '/leaderboard.html', '/admin.html', '/welcome/'];
+const pages = ['/', '/check.html', '/uk.html', '/hunt.html', '/dashboard.html', '/leaderboard.html', '/admin.html', '/welcome/'];
 const viewports = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 
 for (const [device, viewport] of Object.entries(viewports)) {
