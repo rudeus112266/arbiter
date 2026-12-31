@@ -3,7 +3,7 @@
   "name": "Arbiter",
   "short_name": "Arbiter",
   "description": "Answer paid questions or ask them, settled on Stellar.",
-  "start_url": "/",
+  "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",
   "background_color": "#14141f",
@@ -14,7 +14,7 @@
     { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Verifier console", "url": "/" },
+    { "name": "Verifier console", "url": "/index.html" },
     { "name": "Ask & track questions", "url": "/dashboard.html" },
     { "name": "Leaderboard", "url": "/leaderboard.html" }
   ]
