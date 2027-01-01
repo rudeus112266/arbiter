@@ -1,4 +1,4 @@
-# Arbiter
+# <img src="app/public/icons/logo.svg" width="36" alt="" /> Arbiter for law students
 
 **Did the AI make that case up? Paste what it wrote and find out. Then put money behind the answer.**
 

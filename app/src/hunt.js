@@ -86,7 +86,7 @@ async function refresh() {
     $('lede').textContent = 'There is nothing to hunt here yet: no money stands behind our citations on this server.';
     return;
   }
-  $('lede').textContent = `We put $${cover.amount} of test money behind each of these. Show that one is wrong and we pay you $${cover.reward}.`;
+  $('lede').textContent = `Know your cases? We put $${cover.amount} of test money behind each of these. Show that one is wrong and we pay you $${cover.reward}.`;
   $('money').replaceChildren(...(cover.contract ? [moneyLink(cover)] : []));
   $('open').replaceChildren(...(page.covers.length ? page.covers.map((c) => openCard(c, page)) : [el('p', '', 'No citations are covered right now. Come back soon.')]));
   if (!session.getAddress() && !(await session.restore())) return;
