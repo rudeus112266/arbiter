@@ -2,18 +2,17 @@
 
 **Did the AI make that case up? Paste what it wrote and find out. Then put money behind the answer.**
 
-People now go to court with arguments written by a chatbot. Chatbots invent cases. Of 2,478 court
-cases [tracked worldwide](https://www.damiencharlotin.com/hallucinations/) where someone relied on
-AI-made material, 1,396 involved people with no lawyer. On 14 December 2026 the senior judges of
-England and Wales [told them](https://www.judiciary.uk/guidance-and-resources/use-of-ai-in-courts-and-tribunals-by-people-without-legal-representation/)
-to check every case the AI gives them, and to keep a note of how.
+**For law students.** In a [2026 survey of UK undergraduates](https://www.hepi.ac.uk/reports/student-generative-ai-survey-2026/), 94% said
+they use generative AI to help with assessed work. Chatbots invent cases, and a made-up case in an essay
+looks exactly like a real one. It catches professionals too: [2,478 court cases worldwide](https://www.damiencharlotin.com/hallucinations/)
+have been tracked where someone relied on AI-made material.
 
-Arbiter does that check, and then does what other checkers we found do not: it lets anyone **try to prove it
+Arbiter checks each case, and then does what other checkers we found do not: it lets anyone **try to prove it
 wrong for money**. A Stellar contract holds the full payout before the promise is made.
 
 ## How it works
 
-1. **Paste** what the AI wrote. Arbiter opens each UK case at the National Archives or the Upper
+1. **Paste** your draft. Arbiter opens each UK case at the National Archives or the Upper
    Tribunal, and compares the name and the quoted words with the real judgment.
 2. **See** one of three answers: *This is real*, *Do not use this*, or *We could not confirm this*.
    A case we cannot find is never called fake.
@@ -76,7 +75,9 @@ cd e2e && npm ci && npm test  # real browsers, no network
   as insurance and would need legal advice first.
 - **We are the judge**, and we lose money when a hunter wins. The contract limits what the judge can
   do but does not remove that conflict. Real money needs an independent judge.
-- It checks that a case is real and says those words. It does **not** check whether the case helps you or is still the law.
+- It checks that a case is real and says those words. It does **not** check whether the case supports your argument or is still the law.
+- It covers UK cases (and US ones at `/check.html`). It cannot check books, journal articles or other subjects yet.
+- The same check works for people representing themselves in court.
 - Many real judgments are not online, and Acts of Parliament are not checked yet.
 - We are asking the National Archives whether this use needs a licence, and will not launch publicly before they answer.
 

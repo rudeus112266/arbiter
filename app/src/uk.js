@@ -11,7 +11,7 @@ See also Huang v SSHD [2007] UKHL 11.`;
 
 const LABEL = { match: 'This is real', mismatch: 'Do not use this', unknown: 'We could not confirm this' };
 const NEXT = {
-  match: 'Read it before you use it. Only you can decide whether it helps your case.',
+  match: 'Read it before you use it. Only you can decide whether it supports your argument.',
   mismatch: 'Take it out, unless you find the right case yourself and read it.',
   unknown: 'Look for it yourself. If you cannot find it and read it, leave it out.',
 };

@@ -16,7 +16,7 @@ export function coverPanel({ offer }, cover) {
   const panel = el('details', 'cover-panel',
     el('summary', '', `Take the $${cover.amount} cover for $${cover.fee}`),
     el('p', '', `You get $${cover.amount} of test money if someone shows, within ${cover.days} days, that this case is not at that citation, has another name${offer.claim.year ? ' or year' : ''}, or that the judgment does not contain these words.`),
-    el('p', 'muted small', 'Not covered: what the case means, whether it helps your case, or whether it is still good law. A person on our team decides each challenge.'),
+    el('p', 'muted small', 'Not covered: what the case means, whether it supports your argument, or whether it is still good law. A person on our team decides each challenge.'),
     el('h3', '', 'Anyone will be able to read this'),
     claimBlock(offer.claim),
     el('p', 'muted small', 'People need to see it to check it. It is on our public list until the cover ends. We never show your name, your account or the rest of your draft.'),

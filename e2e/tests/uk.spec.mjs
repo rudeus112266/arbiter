@@ -23,7 +23,7 @@ test('the example: a clear answer for each case, a dated record, and no claim ab
   await expect(cards.nth(0)).toContainText('Not checked: [2016] 1 WLR 4799');
   await expect(cards.nth(1)).toContainText('Do not use this');
   await expect(cards.nth(2)).toContainText('If you cannot find it and read it, leave it out');
-  await expect(cards.nth(0)).toContainText('Only you can decide whether it helps your case');
+  await expect(cards.nth(0)).toContainText('Only you can decide whether it supports your argument');
   await expect(page.getByText('Only you can decide')).toHaveCount(1);
   await expect(page.locator('#results img')).toHaveCount(0);
   await expect(page.getByText('$50')).toHaveCount(0);
