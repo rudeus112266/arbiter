@@ -10,32 +10,41 @@ import {
   checkConnectionRateLimit,
   registerWorker,
   unregisterWorker,
+  resendOpenQuestions,
+  drainDispatch,
   submitAnswer,
   getReputation,
 } from './dispatch.js';
+import { isDemoRoute } from './demoOnly.js';
 import { getStats } from './stats.js';
-import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription } from './push.js';
+import { getVapidPublicKey, isPushConfigured, saveSubscription, removeSubscription, cleanSubscription } from './push.js';
 import { getPayerQuestionIds, summarizePayerQuestions } from './payerIndex.js';
 import { requiresAuth, buildChallengeXdr, verifyChallengeAndIssueSession, verifySessionToken } from './workerAuth.js';
 import {
   buildSponsoredOnboardTx,
   finalizeSponsoredOnboardTx,
   SponsorValidationError,
+  OnboardRetryError,
+  OnboardLimitError,
   feeBumpSubmitPayment,
   feeBumpStake,
   feeBumpWithdraw,
   feeBumpWithdrawTo,
 } from './sponsor.js';
+import { checkContractInterface } from './contractCheck.js';
+import { startRecovery, fulfillAfterPayment } from './recovery.js';
+import { claimFaucet, isFaucetEnabled, faucetAmount, FaucetError } from './faucet.js';
 import { getStashedQuestion, nextQuestionId } from './pendingQuestions.js';
 import { getOwedOnChain, getStakeOnChain } from './stellarClient.js';
 import { askMetered, getMeteredBalance, depositInstructions } from './metered.js';
 import { getLeaderboard } from './leaderboard.js';
-import { stroopsToUsdc, resolveTier, MAX_SURGE_MULTIPLIER } from './pricing.js';
-import { checkRateLimit } from './rateLimit.js';
+import { stroopsToUsdc, resolveTier, listTiersForClient, MAX_SURGE_MULTIPLIER } from './pricing.js';
+import { isLlmConfigured } from './reconcile.js';
+import { checkRateLimit, clientKey } from './rateLimit.js';
 import { issueSandboxChallenge, startSandboxFulfillment } from './sandbox.js';
 import { requireAdmin } from './adminAuth.js';
 import { listTransactions, listWorkers, listPayers, getTreasury, getFeeRevenue, listAnchorPayouts, listAnchorKyc } from './admin.js';
-import { getAnchorConfig, isAnchorConfigured } from './anchorClient.js';
+import { getAnchorConfig, isAnchorConfigured, anchorOrigins } from './anchorClient.js';
 import { recordAnchorTransaction, recordAnchorKyc } from './anchorRecords.js';
 import { resolveApiKey } from './apiKeyAuth.js';
 import {
@@ -49,15 +58,38 @@ import {
   settleReservation,
 } from './billing.js';
 import { logger, httpLogger } from './logger.js';
+import { trackWork, whenIdle, inflightCount } from './inflight.js';
+import { checkDraft, MAX_DRAFT } from './claims.js';
+import { checkUkDraft } from './ukCitations.js';
+import { registerCoverRoutes } from './coverRoutes.js';
+import { startCoverSweep } from './covers.js';
+import { checkCoverContract } from './coverChain.js';
+import { reviewConfig } from './startupCheck.js';
+import { securityHeaders } from './securityHeaders.js';
+import { forwardAsyncErrors, requireStellarAddress, notFoundHandler, errorHandler } from './httpSafety.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const app = express();
+const app = forwardAsyncErrors(express());
 // One structured log line per request (method/path/status/duration/request
 // id), and req.log is available in every handler below for attaching
 // further context (questionId, workerId, etc.) to that same request's
 // trace. Placed before every other middleware so nothing is unlogged.
+if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
+
 app.use(httpLogger);
+
+app.disable('x-powered-by');
+const chainOrigins = [config.horizonUrl, config.sorobanRpcUrl].map((url) => new URL(url).origin);
+app.use(securityHeaders(() => [...chainOrigins, ...anchorOrigins()]));
+
+// Set once by shutdown(). A request arriving on a still-open connection is
+// sent to the next process rather than started here.
+let stoppingSince = 0;
+app.use((req, res, next) => {
+  if (!stoppingSince) return next();
+  res.set('Connection', 'close').status(503).json({ error: 'restarting — try again in a few seconds' });
+});
 
 // Wide open ('*') by default for local dev; set ALLOWED_ORIGINS to a
 // comma-separated list to lock this down for a real deployment. Wide-open
@@ -65,6 +97,20 @@ app.use(httpLogger);
 // flooding possible in the first place, so this is paired with the rate
 // limiting below, not a substitute for it.
 app.use(cors(config.allowedOrigins.includes('*') ? { origin: '*' } : { origin: config.allowedOrigins }));
+
+// The built app at / and the landing page at /welcome/, same origin as the
+// API. Ahead of the demo-only gate below: pages are harmless, and the demo
+// needs them.
+app.use(express.static(path.join(__dirname, '../../app/dist'), { dotfiles: 'ignore', index: config.homePage }));
+app.use('/welcome', express.static(path.join(__dirname, '../../landing'), { dotfiles: 'ignore' }));
+
+// Keyless public demo: without a contract, POST /oracle would still hand out
+// payment instructions, so only the free sandbox's routes are reachable.
+if (config.demoOnly) {
+  app.use((req, res, next) => (
+    isDemoRoute(req.method, req.path) ? next() : res.status(503).json({ error: 'demo only: no payments or wallets on this server' })
+  ));
+}
 
 // Stripe webhook signature verification needs the RAW request body, and
 // Express only hands raw bytes to whichever parser claims a request first
@@ -97,10 +143,27 @@ function rateLimited(bucket, keyFn) {
     next();
   };
 }
-const byIp = (req) => req.ip;
+const byIp = (req) => clientKey(req.ip);
 
 app.get('/health', (req, res) => {
   res.json({ ok: true, onlineWorkers: onlineWorkerCount(), contractId: config.contractId });
+});
+
+// What this deployment is and can do, so clients don't hard-code it. Public:
+// everything here is either on-chain already or a yes/no about a feature.
+app.get('/config', (req, res) => {
+  res.json({
+    network: config.networkPassphrase,
+    contractId: config.contractId,
+    usdc: { code: config.usdc.code, issuer: config.usdc.issuer, sacId: config.usdc.sacId },
+    tiers: listTiersForClient(),
+    timeoutLedgers: config.timeoutLedgers,
+    faucet: { enabled: !config.demoOnly && isFaucetEnabled(), amount: faucetAmount() },
+    demoOnly: config.demoOnly,
+    instantAvailable: isLlmConfigured(),
+    pushEnabled: isPushConfigured(),
+    anchorEnabled: isAnchorConfigured(),
+  });
 });
 
 // Platform-wide, real-settlement-only counters — safe to surface publicly
@@ -111,7 +174,7 @@ app.get('/health', (req, res) => {
 // backend's own record (stated plainly, not independently verifiable);
 // stake is read live from the contract, so at least that part of every row
 // is checkable by anyone without trusting this API at all.
-app.get('/leaderboard', async (req, res) => {
+app.get('/leaderboard', rateLimited('read', byIp), async (req, res) => {
   try {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
     const leaderboard = await getLeaderboard(limit);
@@ -125,6 +188,16 @@ app.get('/leaderboard', async (req, res) => {
 app.get('/stats', async (req, res) => {
   const stats = await getStats();
   res.json({ onlineWorkers: onlineWorkerCount(), ...stats });
+});
+
+// Checks the legal citations in a pasted draft against the opinions
+// themselves. The text is not stored or logged.
+for (const [route, limit, check] of [['/claims/check', 'claims', checkDraft], ['/uk/check', 'uk', checkUkDraft]]) app.post(route, rateLimited(limit, byIp), async (req, res) => {
+  const { text } = req.body || {};
+  if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'body.text (string) is required' });
+  if (text.length > MAX_DRAFT) return res.status(400).json({ error: `body.text must be at most ${MAX_DRAFT} characters` });
+  const result = await check(text);
+  res.status(result.error ? 400 : 200).json(result);
 });
 
 // ---------------------------------------------------------------------
@@ -179,6 +252,16 @@ app.post('/oracle', rateLimited('oracle', byIp), async (req, res) => {
   // downstream (dispatch, reconcile, settle) is the identical pipeline,
   // funded from the platform's own pooled balance instead of the caller's.
   const apiKeyAccountId = await resolveApiKey(req);
+
+  // Without an LLM key the instant tier can only ever charge and refund, so
+  // say no before any money moves — on every payment path. The one request
+  // let through is the second step of the classic flow, where the caller
+  // has already paid and must still get their answer or refund.
+  const alreadyPaid = !apiKeyAccountId && !payerAddress && questionId && paymentTx;
+  if (!alreadyPaid && resolveTier(tier).instant && !isLlmConfigured()) {
+    return res.status(503).json({ error: 'the instant tier is not available on this server — choose another tier' });
+  }
+
   if (apiKeyAccountId) {
     if (!question || typeof question !== 'string') {
       return res.status(400).json({ error: 'body.question (string) is required' });
@@ -270,6 +353,21 @@ app.post('/oracle', rateLimited('oracle', byIp), async (req, res) => {
   }
 
   try {
+    // Work may already have started (see /sponsor/pay) or even finished, in
+    // which case the question is no longer pending on-chain and verifying it
+    // again would wrongly tell a payer that their payment didn't count.
+    const job = await getJobStatus(questionId);
+    if (job && !job.sandbox) {
+      return res.status(202).json({
+        jobId: questionId,
+        questionId,
+        question: job.question,
+        statusUrl: `/oracle/${questionId}`,
+        quorumSize: job.quorumSize,
+        timeoutMs: job.timeoutMs,
+      });
+    }
+
     const verdict = await verifyPayment(questionId);
     if (!verdict.ok) {
       return res.status(verdict.status).json({ questionId, reason: verdict.reason });
@@ -300,16 +398,11 @@ app.post('/oracle', rateLimited('oracle', byIp), async (req, res) => {
 // does.
 // ---------------------------------------------------------------------
 
-app.post('/payers/:address/session/challenge', rateLimited('push', byIp), async (req, res) => {
-  try {
-    const xdr = await buildChallengeXdr(req.params.address);
-    res.json({ xdr });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
+app.post('/payers/:address/session/challenge', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
+  res.json({ xdr: await buildChallengeXdr(req.params.address) });
 });
 
-app.post('/payers/:address/session', rateLimited('push', byIp), async (req, res) => {
+app.post('/payers/:address/session', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
   const { signedXdr } = req.body || {};
   if (!signedXdr) return res.status(400).json({ error: 'signedXdr is required' });
   const session = await verifyChallengeAndIssueSession(req.params.address, signedXdr);
@@ -317,8 +410,8 @@ app.post('/payers/:address/session', rateLimited('push', byIp), async (req, res)
   res.json(session);
 });
 
-app.get('/payers/:address/balance', async (req, res) => {
-  if (requiresAuth(req.params.address) && verifySessionToken(req.query.token) !== req.params.address) {
+app.get('/payers/:address/balance', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
+  if (verifySessionToken(req.query.token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
   }
   try {
@@ -343,8 +436,8 @@ app.get('/oracle/:jobId', async (req, res) => {
 // after JOB_RESULT_TTL_MS same as everything else in jobs.js, so very old
 // entries in the index may resolve to nothing — filtered out below rather
 // than surfaced as broken rows.
-app.get('/payers/:address/questions', async (req, res) => {
-  if (requiresAuth(req.params.address) && verifySessionToken(req.query.token) !== req.params.address) {
+app.get('/payers/:address/questions', requireStellarAddress, async (req, res) => {
+  if (verifySessionToken(req.query.token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
   }
   const ids = await getPayerQuestionIds(req.params.address);
@@ -413,13 +506,14 @@ app.get('/billing/account', async (req, res) => {
 
 app.post('/sponsor/onboard/build', rateLimited('sponsor', byIp), async (req, res) => {
   const { address } = req.body || {};
-  if (!address) return res.status(400).json({ error: 'address is required' });
+  if (!requiresAuth(address)) return res.status(400).json({ error: 'address must be a valid Stellar address (G...)' });
   try {
-    const xdr = await buildSponsoredOnboardTx(address);
-    res.json({ xdr });
+    res.json(await buildSponsoredOnboardTx(address));
   } catch (err) {
+    if (err instanceof SponsorValidationError) return res.status(400).json({ error: err.message });
+    if (err instanceof OnboardLimitError) return res.status(429).json({ error: err.message });
     req.log.error({ err }, 'sponsor onboard/build failed');
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'could not build the onboarding transaction — try again shortly' });
   }
 });
 
@@ -434,8 +528,31 @@ app.post('/sponsor/onboard/submit', rateLimited('sponsor', byIp), async (req, re
       req.log.warn({ err: err.message }, 'sponsor onboard/submit rejected');
       return res.status(400).json({ error: err.message });
     }
+    if (err instanceof OnboardLimitError) return res.status(429).json({ error: err.message });
+    if (err instanceof OnboardRetryError) {
+      req.log.warn('sponsor onboard/submit overtaken — asked the client to rebuild');
+      return res.status(409).json({ error: err.message, retryable: true });
+    }
     req.log.error({ err }, 'sponsor onboard/submit failed');
     res.status(500).json({ error: 'onboarding submission failed — try again shortly' });
+  }
+});
+
+// Free test USDC, once per wallet. Testnet only — see faucet.js.
+app.post('/sponsor/faucet', rateLimited('faucet', byIp), async (req, res) => {
+  if (!isFaucetEnabled()) return res.status(503).json({ error: 'there is no test USDC faucet on this server' });
+  const { address, token } = req.body || {};
+  if (!requiresAuth(address)) return res.status(400).json({ error: 'address must be a valid Stellar address (G...)' });
+  if (verifySessionToken(token) !== address) {
+    return res.status(401).json({ error: 'a valid session token for this address is required — see POST /payers/:address/session' });
+  }
+  try {
+    const result = await claimFaucet(address);
+    res.status(result.pending ? 202 : 200).json(result);
+  } catch (err) {
+    if (err instanceof FaucetError) return res.status(err.status).json({ error: err.message });
+    req.log.error({ err }, 'faucet claim failed');
+    res.status(503).json({ error: 'the faucet is not available right now — try again shortly' });
   }
 });
 
@@ -450,6 +567,9 @@ app.post('/sponsor/pay', rateLimited('sponsor', byIp), async (req, res) => {
     // Use the price actually quoted (snapshotted at issueChallenge time under
     // surge pricing), not a freshly recomputed one.
     const result = await feeBumpSubmitPayment(xdr, payerAddress, questionId, pending.priceStroops);
+    // Not awaited: the question gets answered even if this browser never
+    // comes back to say it paid.
+    trackWork(fulfillAfterPayment(questionId));
     res.json(result);
   } catch (err) {
     // Deliberately 400, not 500 — a rejected fee-bump is almost always the
@@ -488,7 +608,7 @@ app.post('/sponsor/withdraw', rateLimited('sponsor', byIp), async (req, res) => 
     res.json(result);
   } catch (err) {
     req.log.error({ err }, 'sponsor withdraw failed');
-    res.status(400).json({ error: err.message });
+    res.status(err.unconfirmed ? 504 : 400).json({ error: err.message });
   }
 });
 
@@ -496,23 +616,23 @@ app.post('/sponsor/withdraw', rateLimited('sponsor', byIp), async (req, res) => 
 // Worker on-chain balances — accrued earnings and staked bond.
 // ---------------------------------------------------------------------
 
-app.get('/workers/:address/owed', async (req, res) => {
+app.get('/workers/:address/owed', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   try {
     const owedStroops = await getOwedOnChain(req.params.address);
     res.json({ owedStroops: owedStroops.toString(), owed: stroopsToUsdc(owedStroops) });
   } catch (err) {
     req.log.error({ err }, 'worker owed lookup failed');
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'failed to read the accrued balance' });
   }
 });
 
-app.get('/workers/:address/stake', async (req, res) => {
+app.get('/workers/:address/stake', rateLimited('read', byIp), requireStellarAddress, async (req, res) => {
   try {
     const stakeStroops = await getStakeOnChain(req.params.address);
     res.json({ stakeStroops: stakeStroops.toString(), stake: stroopsToUsdc(stakeStroops) });
   } catch (err) {
     req.log.error({ err }, 'worker stake lookup failed');
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'failed to read the stake' });
   }
 });
 
@@ -547,10 +667,12 @@ app.post('/workers/:address/push-subscribe', rateLimited('push', byIp), async (r
   if (requiresAuth(req.params.address) && verifySessionToken(token) !== req.params.address) {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
-  if (!subscription || typeof subscription !== 'object' || !subscription.endpoint) {
+  const cleaned = cleanSubscription(subscription);
+  if (!cleaned) {
     return res.status(400).json({ error: 'a valid PushSubscription object is required' });
   }
-  await saveSubscription(req.params.address, subscription, Array.isArray(categories) ? categories : []);
+  const names = (Array.isArray(categories) ? categories : []).filter((c) => typeof c === 'string' && c.length <= 100).slice(0, 20);
+  await saveSubscription(req.params.address, cleaned, names);
   res.json({ ok: true });
 });
 
@@ -573,16 +695,11 @@ app.post('/workers/:address/push-unsubscribe', rateLimited('push', byIp), async 
 // workerId convenience remains open (see workerAuth.js for why that's safe).
 // ---------------------------------------------------------------------
 
-app.post('/workers/:address/session/challenge', rateLimited('push', byIp), async (req, res) => {
-  try {
-    const xdr = await buildChallengeXdr(req.params.address);
-    res.json({ xdr });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
+app.post('/workers/:address/session/challenge', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
+  res.json({ xdr: await buildChallengeXdr(req.params.address) });
 });
 
-app.post('/workers/:address/session', rateLimited('push', byIp), async (req, res) => {
+app.post('/workers/:address/session', rateLimited('push', byIp), requireStellarAddress, async (req, res) => {
   const { signedXdr } = req.body || {};
   if (!signedXdr) return res.status(400).json({ error: 'signedXdr is required' });
   const session = await verifyChallengeAndIssueSession(req.params.address, signedXdr);
@@ -605,7 +722,7 @@ app.get('/app/events', async (req, res) => {
     return res.status(401).json({ error: 'a valid session token for this address is required — see POST /workers/:address/session' });
   }
 
-  const allowed = await checkConnectionRateLimit(req.ip);
+  const allowed = await checkConnectionRateLimit(clientKey(req.ip));
   if (!allowed) {
     return res.status(429).json({ error: 'too many worker connections from this address, try again shortly' });
   }
@@ -625,15 +742,23 @@ app.get('/app/events', async (req, res) => {
   });
   res.flushHeaders();
 
+  // The client may have gone while the checks above were awaited; its
+  // 'close' has then already fired and would never clean this up.
+  if (res.destroyed) return;
+
+  const keepAlive = setInterval(() => {
+    if (!res.destroyed) res.write(': keep-alive\n\n');
+  }, 15_000);
+  const onGone = () => {
+    clearInterval(keepAlive);
+    unregisterWorker(workerId, res);
+  };
+  res.on('close', onGone);
+  res.on('error', onGone); // a reset socket: nothing to tell, nobody to tell it to
+
   registerWorker(workerId, res, categories);
   res.write(`event: connected\ndata: ${JSON.stringify({ workerId, categories })}\n\n`);
-
-  const keepAlive = setInterval(() => res.write(': keep-alive\n\n'), 15_000);
-
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    unregisterWorker(workerId);
-  });
+  resendOpenQuestions(workerId);
 });
 
 app.post('/app/answer', rateLimited('answer', byIp), (req, res) => {
@@ -641,6 +766,7 @@ app.post('/app/answer', rateLimited('answer', byIp), (req, res) => {
   if (!questionId || !workerId || typeof answer !== 'string') {
     return res.status(400).json({ error: 'questionId, workerId, and answer are required' });
   }
+  if (answer.trim() === '') return res.status(400).json({ error: 'answer must not be blank' });
   if (answer.length > config.maxAnswerLength) {
     return res.status(400).json({ error: `answer must be at most ${config.maxAnswerLength} characters` });
   }
@@ -739,12 +865,76 @@ app.post('/anchor/report', rateLimited('push', byIp), async (req, res) => {
   }
 });
 
-// Serve the built worker UI from the same Express app.
-app.use(express.static(path.join(__dirname, '../../app/dist')));
+// The payout behind a backed citation, and the people who hunt for wrong ones.
+registerCoverRoutes(app, { rateLimited, byIp });
 
-app.listen(config.port, () => {
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+const paymentsConfigured = !config.demoOnly && Boolean(config.platformSecret && config.contractId);
+
+const review = reviewConfig(config);
+if (review.fatal.length > 0) {
+  // console, not the logger: its pretty-printing thread wouldn't get to
+  // flush before the exit.
+  for (const reason of review.fatal) console.error(`[startup] refusing to start: ${reason}`);
+  process.exit(1);
+}
+
+let stopRecovery = async () => {};
+let stopCoverSweep = async () => {};
+
+const server = app.listen(config.port, () => {
+  if (config.demoOnly && !process.env.TRUST_PROXY) {
+    logger.warn('DEMO_ONLY: assuming one reverse proxy. If this port is directly reachable, set TRUST_PROXY=0 or clients can dodge the rate limit');
+  }
   logger.info(
     { port: config.port, contractId: config.contractId || null, network: config.networkPassphrase, allowedOrigins: config.allowedOrigins },
     `Arbiter backend listening on :${config.port}`,
   );
+  for (const problem of review.problems) logger.warn(`config: ${problem}`);
+  if (review.off.length > 0) logger.info({ off: review.off }, `features off: ${review.off.join('; ')}`);
+
+  // Warms the cache: the content security policy lists the anchor's hosts.
+  getAnchorConfig().catch((err) => logger.warn({ err }, 'could not read the anchor\'s stellar.toml yet'));
+  if (paymentsConfigured) {
+    stopRecovery = startRecovery();
+    checkContractInterface(); // reports to the log; never holds up startup
+  }
+  stopCoverSweep = startCoverSweep();
+  checkCoverContract();
 });
+
+/**
+ * A deploy or restart must not strand anyone's money: stop taking requests,
+ * settle every open question with the answers it already has, then exit.
+ * Bounded, because the host will kill us anyway; whatever is left is picked
+ * up by recovery.js (with Redis) or the contract's refund_timeout().
+ */
+async function shutdown(signal) {
+  if (stoppingSince) {
+    // Asked again: now means now. (npm passes one Ctrl-C on twice at once.)
+    if (Date.now() - stoppingSince > 1_000) process.exit(1);
+    return;
+  }
+  stoppingSince = Date.now();
+  logger.info({ signal, inflight: inflightCount() }, 'shutting down');
+
+  const closed = new Promise((resolve) => server.close(resolve));
+  const recoveryDone = Promise.all([stopRecovery(), stopCoverSweep()]);
+  drainDispatch();
+  // close() only waits for keep-alive connections; it doesn't end them.
+  const hangUp = setInterval(() => server.closeIdleConnections(), 100);
+
+  const finished = await Promise.race([
+    Promise.all([closed.then(whenIdle), recoveryDone]).then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), config.shutdownGraceMs)),
+  ]);
+  clearInterval(hangUp);
+  if (finished) logger.info('shutdown complete');
+  else logger.error({ inflight: inflightCount() }, 'shutdown timed out with work unfinished');
+  logger.flush?.();
+  setTimeout(() => process.exit(finished ? 0 : 1), 50); // lets the log line out
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

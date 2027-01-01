@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Arbiter — Would you bet $50 on that citation?</title>
+    <meta name="description" content="Paste a legal draft an AI wrote. Arbiter looks up every case and every quote." />
+    <meta name="theme-color" content="#5b4cf0" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/check.css" />
+    <link rel="stylesheet" href="/src/cover.css" />
+  </head>
+  <body>
+    <main class="app bet">
+      <header>
+        <p class="brand"><img src="/icons/logo.svg" alt="" width="32" height="32" />Arbiter <span>for law students</span></p>
+        <h1>Would you bet $50 on that citation?</h1>
+        <p class="lede">Paste what the AI wrote. We open every case and look for every quote.</p>
+      </header>
+
+      <form id="form">
+        <label for="draft" class="visually-hidden">Your draft, with its citations</label>
+        <textarea id="draft" rows="7" maxlength="6000" placeholder="Paste a paragraph with its citations…"></textarea>
+        <div class="actions">
+          <button id="go" type="submit">Check it</button>
+          <button id="example" type="button" class="secondary">Show me an example</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </form>
+
+      <section id="results" aria-label="Results"></section>
+
+      <footer class="muted small">
+        <p id="money-note"><strong>This is a demo.</strong> The checks are real. The $50 is not: no money is set aside and nothing is paid out.</p>
+        <p>We check that the case exists, its name and year, and that the court’s opinion contains the quoted words. We do not check whether it supports your argument.</p>
+        <p><strong>We cannot tell you a case is still good law.</strong> We only flag US Supreme Court rulings, mostly on the Constitution, that the Library of Congress’s Constitution Annotated lists as overruled by the Supreme Court up to 30 June 2026. A case we do not flag may still be bad law. Lower-court cases are not checked for this at all.</p>
+        <p id="privacy-note">Your text is not stored. Only volume and page numbers go to the case archive, Harvard’s Caselaw Access Project, which ends around 2019.</p>
+      </footer>
+    </main>
+    <script type="module" src="/src/check.js"></script>
+  </body>
+</html>

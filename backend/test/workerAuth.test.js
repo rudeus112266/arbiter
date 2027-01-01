@@ -112,3 +112,12 @@ test('verifying with a bogus challenge address (no outstanding challenge) fails 
 test('buildChallengeXdr rejects a non-address input rather than building a meaningless challenge', async () => {
   await assert.rejects(() => buildChallengeXdr('not-an-address'));
 });
+
+test('asking for another challenge does not cancel a login already in progress', async () => {
+  const worker = Keypair.random();
+  const tx = new Transaction(await buildChallengeXdr(worker.publicKey()), 'Test SDF Network ; September 2015');
+  await buildChallengeXdr(worker.publicKey());
+  tx.sign(worker);
+  assert.ok(await verifyChallengeAndIssueSession(worker.publicKey(), tx.toXDR()));
+  assert.equal(await verifyChallengeAndIssueSession(worker.publicKey(), tx.toXDR()), null, 'still single use');
+});

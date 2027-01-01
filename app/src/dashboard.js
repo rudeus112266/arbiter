@@ -1,147 +1,105 @@
-import {
-  StellarWalletsKit,
-  WalletNetwork,
-  FreighterModule,
-  LobstrModule,
-  xBullModule,
-  HanaModule,
-  AlbedoModule,
-  HotWalletModule,
-} from '@creit.tech/stellar-wallets-kit';
-import { createOrLoadLocalWallet } from './localWallet.js';
-
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000';
-
-// Same hand-picked module list as the worker console — see main.js.
-const kit = new StellarWalletsKit({
-  network: WalletNetwork.TESTNET,
-  modules: [new FreighterModule(), new LobstrModule(), new xBullModule(), new HanaModule(), new AlbedoModule(), new HotWalletModule()],
-});
+import './pwa.js';
+import { BACKEND_URL } from './backendUrl.js';
+import { askSandbox } from './sandboxAsk.js';
+import { initWalletUi } from './walletUi.js';
+import { createLog, setStatus, sentence, withBusy } from './ui.js';
+import { formatUsdc } from './account.js';
+import { describeStatus, describeDetails } from './history.js';
+import { messageOf, errorFromResponse } from './errors.js';
+import { initPaidAskPanel } from './paidAskPanel.js';
 
 const el = {
-  connect: document.getElementById('panel-connect'),
+  paid: document.getElementById('panel-paid'),
   dashboard: document.getElementById('panel-dashboard'),
-  btnConnect: document.getElementById('btn-connect'),
-  btnQuickStart: document.getElementById('btn-quick-start'),
+  nextStep: document.getElementById('paid-next-step'),
   btnRefresh: document.getElementById('btn-refresh'),
-  payerAddress: document.getElementById('payer-address'),
   statSpend: document.getElementById('stat-spend'),
   statCount: document.getElementById('stat-count'),
   statSuccess: document.getElementById('stat-success'),
+  questionsStatus: document.getElementById('questions-status'),
   questionList: document.getElementById('question-list'),
   log: document.getElementById('log'),
 };
 
-const state = { address: null, activeWallet: null, sessionToken: null, sessionExpiresAt: 0 };
-
-function log(message) {
-  const li = document.createElement('li');
-  li.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
-  el.log.prepend(li);
-}
-
-function setConnectButtonsBusy(busy) {
-  el.btnConnect.disabled = busy;
-  el.btnQuickStart.disabled = busy;
-}
-
-/** Proves control of this address once, same primitive as the worker
- * console's ensureSession() — these questions/balance are only readable
- * with a valid session now, not by anyone who just knows the address. */
-async function ensureSession() {
-  if (state.sessionToken && Date.now() < state.sessionExpiresAt - 60_000) return state.sessionToken;
-
-  log('Proving control of your address (one signature)…');
-  const challengeRes = await fetch(`${BACKEND_URL}/payers/${state.address}/session/challenge`, { method: 'POST' });
-  if (!challengeRes.ok) throw new Error((await challengeRes.json()).error || 'failed to get session challenge');
-  const { xdr } = await challengeRes.json();
-
-  const { signedTxXdr } = await state.activeWallet.signTransaction(xdr, {
-    address: state.address,
-    networkPassphrase: WalletNetwork.TESTNET,
-  });
-
-  const sessionRes = await fetch(`${BACKEND_URL}/payers/${state.address}/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ signedXdr: signedTxXdr }),
-  });
-  if (!sessionRes.ok) throw new Error((await sessionRes.json()).error || 'failed to establish session');
-  const { token, expiresAt } = await sessionRes.json();
-  state.sessionToken = token;
-  state.sessionExpiresAt = expiresAt;
-  log('Session established.');
-  return token;
-}
-
-el.btnConnect.addEventListener('click', async () => {
-  setConnectButtonsBusy(true);
-  try {
-    await kit.openModal({
-      onWalletSelected: async (option) => {
-        kit.setWallet(option.id);
-        const { address } = await kit.getAddress();
-        await activate(kit, address);
-      },
-      onClosed: (err) => {
-        setConnectButtonsBusy(false);
-        if (err) log(`Wallet selection closed: ${err.message}`);
-      },
-    });
-  } catch (err) {
-    setConnectButtonsBusy(false);
-    log(`Wallet connect failed: ${err.message}`);
-  }
+let canPay = false;
+const log = createLog(el.log);
+const { session, start, refreshAccount } = initWalletUi({
+  backendUrl: BACKEND_URL,
+  log,
+  onLogin: async ({ silent }) => {
+    el.dashboard.classList.remove('hidden');
+    el.paid.classList.remove('hidden');
+    paidAsk.refresh();
+    await loadQuestions({ silent });
+  },
+  onAccount: showNextStep,
+  onServer: (state) => { document.getElementById('ask-submit').disabled = state === 'down'; },
+  onLogout: () => {
+    canPay = false;
+    paidAsk.refresh();
+    el.dashboard.classList.add('hidden');
+    setStatus(el.questionsStatus, '');
+    el.paid.classList.add('hidden');
+    render({ questions: [], totalTracked: 0, successRate: null });
+  },
 });
+const paidAsk = initPaidAskPanel({ session, backendUrl: BACKEND_URL, onSettled: () => {
+  loadQuestions({ silent: true });
+  refreshAccount();
+} });
 
-el.btnQuickStart.addEventListener('click', async () => {
-  setConnectButtonsBusy(true);
-  try {
-    const localWallet = createOrLoadLocalWallet();
-    const { address } = await localWallet.getAddress();
-    await activate(localWallet, address);
-  } catch (err) {
-    setConnectButtonsBusy(false);
-    log(`Quick start failed: ${err.message}`);
+/** Paying needs a set-up wallet with test USDC in it. Until then the paid
+ * form is replaced by the one thing to do next. Once shown it stays: the last
+ * result must not vanish because that question used up the balance. */
+function showNextStep({ ready, balance, canClaim }) {
+  const unfinishedPayment = !document.getElementById('paid-resume').classList.contains('hidden');
+  if (!canPay && ((ready && Number(balance) > 0) || unfinishedPayment)) {
+    canPay = true;
+    paidAsk.refresh();
   }
-});
-
-async function activate(wallet, address) {
-  state.activeWallet = wallet;
-  state.address = address;
-  el.payerAddress.textContent = address;
-  el.connect.classList.add('hidden');
-  el.dashboard.classList.remove('hidden');
-  log(`Connected ${address}`);
-  await loadQuestions();
-  setConnectButtonsBusy(false);
+  document.getElementById('panel-paid-ask').classList.toggle('hidden', !canPay);
+  el.nextStep.classList.toggle('hidden', canPay);
+  if (!ready) el.nextStep.textContent = 'Next step: press “Set up my wallet” above. Then add test USDC and ask people here.';
+  else if (canClaim) el.nextStep.textContent = 'Next step: get your free test USDC with the button above. Then you can ask people here.';
+  else el.nextStep.textContent = 'Your wallet has no test USDC. Send some to your address (copy it above) to ask people here.';
 }
 
-el.btnRefresh.addEventListener('click', loadQuestions);
+el.btnRefresh.addEventListener('click', () => withBusy(el.btnRefresh, 'Loading…', el.questionsStatus, async () => {
+  await Promise.all([loadQuestions(), refreshAccount()]);
+}));
 
-async function loadQuestions() {
-  if (!state.address) return;
-  el.btnRefresh.disabled = true;
+/** `silent` is for page load: never surprise an extension user with a pop-up. */
+async function loadQuestions({ silent = false } = {}) {
+  const address = session.getAddress();
+  if (!address) return;
   try {
-    const token = await ensureSession();
-    const res = await fetch(`${BACKEND_URL}/payers/${state.address}/questions?token=${encodeURIComponent(token)}`);
-    if (!res.ok) throw new Error(`unexpected status ${res.status}`);
+    const res = await session.withSession(
+      (token) => fetch(`${BACKEND_URL}/payers/${address}/questions?token=${encodeURIComponent(token)}`),
+      { silent },
+    );
+    if (!res) {
+      setStatus(el.questionsStatus, 'Press Refresh to load your questions. Your wallet will ask you to confirm it is you.');
+      return;
+    }
+    if (!res.ok) throw await errorFromResponse(res, 'the server returned an error');
     const data = await res.json();
+    if (session.getAddress() !== address) return; // logged out while loading
     render(data);
-    log(`Loaded ${data.questions.length} question(s) — this address has asked ${data.totalTracked} total.`);
+    setStatus(el.questionsStatus, '');
   } catch (err) {
-    log(`Could not load questions: ${err.message}`);
-  } finally {
-    el.btnRefresh.disabled = false;
+    setStatus(el.questionsStatus, sentence(`could not load your questions: ${messageOf(err)}`), 'error');
+    log(el.questionsStatus.textContent);
   }
 }
 
 function render(data) {
-  el.statSpend.textContent = `${data.totalSpend} USDC`;
+  // Refunded questions cost nothing, so they are not "spent".
+  const spent = data.questions.filter((q) => q.outcome === 'resolved').reduce((sum, q) => sum + Number(q.amount || 0), 0);
+  el.statSpend.textContent = `${formatUsdc(spent.toFixed(7))} USDC`;
   el.statCount.textContent = String(data.totalTracked);
   el.statSuccess.textContent = data.successRate === null ? '—' : `${Math.round(data.successRate * 100)}%`;
 
-  el.questionList.innerHTML = '';
+  el.questionList.replaceChildren();
   if (data.questions.length === 0) {
     const li = document.createElement('li');
     li.className = 'muted small';
@@ -168,10 +126,15 @@ function renderQuestionItem(q) {
   qText.textContent = q.question || q.questionId;
   const qMeta = document.createElement('div');
   qMeta.className = 'q-meta';
-  const parts = [q.tier, q.amount ? `${q.amount} USDC` : null];
-  if (q.status === 'settled' && q.outcome === 'resolved') parts.push(`confidence ${q.confidence}`);
-  qMeta.textContent = parts.filter(Boolean).join(' · ');
-  left.append(qText, qMeta);
+  qMeta.textContent = describeDetails(q, formatUsdc);
+  left.append(qText);
+  if (q.outcome === 'resolved' && q.answer) {
+    const answer = document.createElement('p');
+    answer.className = 'q-answer';
+    answer.textContent = q.answer;
+    left.append(answer);
+  }
+  left.append(qMeta);
 
   const badge = document.createElement('span');
   const { label, cls } = describeStatus(q);
@@ -183,8 +146,29 @@ function renderQuestionItem(q) {
   return li;
 }
 
-function describeStatus(q) {
-  if (q.status !== 'settled') return { label: 'in progress', cls: 'badge-pending' };
-  if (q.outcome === 'resolved') return { label: 'resolved', cls: 'badge-resolved' };
-  return { label: 'refunded', cls: 'badge-refunded' };
+// --- Free sandbox ask (works with no wallet, e.g. on a phone) -------------
+const askForm = document.getElementById('ask-form');
+if (askForm) {
+  const askInput = document.getElementById('ask-input');
+  const askSubmit = document.getElementById('ask-submit');
+  const askStatus = document.getElementById('ask-status');
+  const askAnswer = document.getElementById('ask-answer');
+  askForm.addEventListener('submit', (evt) => {
+    evt.preventDefault();
+    askAnswer.classList.add('hidden');
+    askAnswer.textContent = '';
+    setStatus(askStatus, 'Sending your sample question…');
+    withBusy(askSubmit, 'Working…', askStatus, async () => {
+      const r = await askSandbox(askInput.value, { base: BACKEND_URL, onProgress: (m) => setStatus(askStatus, m) });
+      if (r.outcome === 'resolved') {
+        setStatus(askStatus, 'Simulated answer. No real person saw this question.', 'ok');
+        askAnswer.textContent = r.answer;
+        askAnswer.classList.remove('hidden');
+      } else {
+        setStatus(askStatus, `The simulated verifiers did not agree, so a real question would be refunded${r.reason ? ` (${r.reason})` : ''}.`);
+      }
+    });
+  });
 }
+
+start();

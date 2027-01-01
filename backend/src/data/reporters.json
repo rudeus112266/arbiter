@@ -1,0 +1,1208 @@
+{
+"a.2d": [
+"a2d"
+],
+"a.3d": [
+"a3d"
+],
+"a.d.": [
+"ad"
+],
+"a.d.2d": [
+"ad2d"
+],
+"a.d.3d": [
+"ad3d"
+],
+"abb.ct.app.": [
+"abb-ct-app"
+],
+"abb.n.cas.": [
+"abbn-cas"
+],
+"abb.pr.": [
+"abb-pr"
+],
+"abb.pr.(n.s.)": [
+"abb-pr-ns"
+],
+"add.": [
+"add"
+],
+"aik.": [
+"aik"
+],
+"ala.": [
+"ala"
+],
+"ala.app.": [
+"ala-app"
+],
+"alaska": [
+"alaska"
+],
+"alaskafed.": [
+"alaska-fed"
+],
+"am.samoa": [
+"am-samoa"
+],
+"am.samoa2d": [
+"am-samoa-2d"
+],
+"am.samoa3d": [
+"am-samoa-3d"
+],
+"am.triballaw": [
+"am-tribal-law"
+],
+"ant.n.p.cas.": [
+"ant-np-cas"
+],
+"app.d.c.": [
+"app-dc"
+],
+"ariz.": [
+"ariz"
+],
+"ariz.app.": [
+"ariz-app"
+],
+"ark.": [
+"ark"
+],
+"ark.app.": [
+"ark-app"
+],
+"ark.terr.rep.": [
+"ark-terr-rep"
+],
+"armstrong.electioncases": [
+"armstrong-election-cases"
+],
+"b.r.": [
+"br"
+],
+"b.t.a.": [
+"bta"
+],
+"balt.c.rep.": [
+"balt-c-rep"
+],
+"barb.": [
+"barb"
+],
+"barb.ch.": [
+"barb-ch"
+],
+"binn.": [
+"binn"
+],
+"blackf.": [
+"blackf"
+],
+"bland": [
+"bland"
+],
+"blumesup.ct.trans.": [
+"blume-sup-ct-trans"
+],
+"blumeunrep.op.": [
+"blume-unrep-op"
+],
+"brad.": [
+"brad"
+],
+"bradf.": [
+"bradf"
+],
+"brayt.": [
+"brayt"
+],
+"brightly": [
+"brightly"
+],
+"bur.": [
+"bur"
+],
+"c.c.p.a.": [
+"ccpa"
+],
+"c.m.a.": [
+"cma"
+],
+"cai.": [
+"cai"
+],
+"cai.cas.": [
+"cai-cas"
+],
+"cal.": [
+"cal"
+],
+"cal.2d": [
+"cal-2d"
+],
+"cal.3d": [
+"cal-3d"
+],
+"cal.4th": [
+"cal-4th"
+],
+"cal.5th": [
+"cal-5th"
+],
+"cal.app.": [
+"cal-app"
+],
+"cal.app.2d": [
+"cal-app-2d"
+],
+"cal.app.3d": [
+"cal-app-3d"
+],
+"cal.app.4th": [
+"cal-app-4th"
+],
+"cal.app.5th": [
+"cal-app-5th"
+],
+"cal.dist.ct.": [
+"cal-dist-ct"
+],
+"cal.rptr.3d": [
+"cal-rptr-3d"
+],
+"cal.super.ct.": [
+"cal-super-ct"
+],
+"cal.unrep.": [
+"cal-unrep"
+],
+"chand.": [
+"chand"
+],
+"charlton": [
+"charlton"
+],
+"charltonrep.": [
+"charlton-rep"
+],
+"cin.sup.ct.rep.": [
+"cin-sup-ct-rep"
+],
+"cl.ch.": [
+"cl-ch"
+],
+"cl.ct.": [
+"cl-ct"
+],
+"coffey": [
+"coffey"
+],
+"cole.&cai.cas.": [
+"cole-cai-cas"
+],
+"cole.cas.": [
+"cole-cas"
+],
+"colo.": [
+"colo"
+],
+"colo.app.": [
+"colo-app"
+],
+"colo.l.rep.": [
+"colo-l-rep"
+],
+"colo.n.p.": [
+"colo-n-p"
+],
+"conn.": [
+"conn"
+],
+"conn.app.": [
+"conn-app"
+],
+"conn.cir.ct.": [
+"conn-cir-ct"
+],
+"conn.supp.": [
+"conn-supp"
+],
+"connolysur.rep.": [
+"connoly-sur-rep"
+],
+"cow.": [
+"cow"
+],
+"ct.cl.": [
+"us-ct-cl",
+"wv-ct-cl"
+],
+"ct.cust.": [
+"ct-cust"
+],
+"ct.int'ltrade": [
+"ct-intl-trade"
+],
+"cust.ct.": [
+"cust-ct"
+],
+"d.c.": [
+"dc"
+],
+"d.c.(patent)": [
+"dc-patent"
+],
+"d.chip.": [
+"d-chip"
+],
+"d.haw.": [
+"d-haw"
+],
+"dakota": [
+"dakota"
+],
+"dall.": [
+"dall"
+],
+"dallam": [
+"dallam"
+],
+"daly(n.y.)": [
+"daly-ny"
+],
+"davisl.ct.cas.": [
+"davis-l-ct-cas"
+],
+"day": [
+"day"
+],
+"del.": [
+"del"
+],
+"del.cas.": [
+"del-cas"
+],
+"del.ch.": [
+"del-ch"
+],
+"dem.sur.": [
+"dem-sur"
+],
+"denio": [
+"denio"
+],
+"disney(ohio)": [
+"disney-ohio"
+],
+"doug.": [
+"doug"
+],
+"dudleyrep.": [
+"dudley-rep"
+],
+"e.d.pa.": [
+"ed-pa"
+],
+"e.d.smith": [
+"ed-smith"
+],
+"edm.sel.cas.": [
+"edm-sel-cas"
+],
+"edw.ch.": [
+"edw-ch"
+],
+"f.": [
+"f"
+],
+"f.2d": [
+"f2d"
+],
+"f.3d": [
+"f3d"
+],
+"f.4th": [],
+"f.app'x": [
+"f-appx"
+],
+"f.cas.": [
+"f-cas"
+],
+"f.r.d.": [
+"frd"
+],
+"f.supp.": [
+"f-supp"
+],
+"f.supp.2d": [
+"f-supp-2d"
+],
+"f.supp.3d": [
+"f-supp-3d"
+],
+"fed.appx.": [],
+"fed.cl.": [
+"fed-cl"
+],
+"fla.": [
+"fla"
+],
+"fla.supp.": [
+"fla-supp"
+],
+"fla.supp.2d": [
+"fla-supp-2d"
+],
+"foster": [
+"foster"
+],
+"freem.ch.": [
+"freem-ch"
+],
+"g.&j.": [
+"g-j"
+],
+"ga.": [
+"ga"
+],
+"ga.app.": [
+"ga-app"
+],
+"ga.l.rep.": [
+"ga-l-rep"
+],
+"georgiadecisions": [
+"georgia-decisions"
+],
+"gibb.surr.": [
+"gibb-surr"
+],
+"gill": [
+"gill"
+],
+"goebel": [
+"goebel"
+],
+"grant": [
+"grant"
+],
+"greene": [
+"greene"
+],
+"guam": [
+"guam"
+],
+"gunby": [
+"gunby"
+],
+"h.&g.": [
+"h-g"
+],
+"h.&j.": [
+"h-j"
+],
+"h.&mch.": [
+"h-mch"
+],
+"handy": [
+"handy"
+],
+"harr.ch.": [
+"harr-ch"
+],
+"haw.": [
+"haw"
+],
+"haw.app.": [
+"haw-app"
+],
+"hay.&haz.": [
+"hay-haz"
+],
+"hill": [
+"hill"
+],
+"hill&den.": [
+"hill-den"
+],
+"hilt.": [
+"hilt"
+],
+"hoff.ch.": [
+"hoff-ch"
+],
+"hopk.ch.": [
+"hopk-ch"
+],
+"hosea'srep.": [
+"hoseas-rep"
+],
+"how.app.cas.": [
+"how-app-cas"
+],
+"how.pr.": [
+"how-pr"
+],
+"how.pr.(n.s.)": [
+"how-pr-ns"
+],
+"howelln.p.": [
+"howell-np"
+],
+"howison": [
+"howison"
+],
+"idaho": [
+"idaho"
+],
+"ill.": [
+"ill"
+],
+"ill.2d": [
+"ill-2d"
+],
+"ill.app.": [
+"ill-app"
+],
+"ill.app.2d": [
+"ill-app-2d"
+],
+"ill.app.3d": [
+"ill-app-3d"
+],
+"ill.cir.ct.rep.": [
+"ill-cir-ct-rep"
+],
+"ill.ct.cl.": [
+"ill-ct-cl"
+],
+"ind.": [
+"ind"
+],
+"ind.app.": [
+"ind-app"
+],
+"ind.l.rep.": [
+"ind-l-rep"
+],
+"indianterr.": [
+"indian-terr"
+],
+"iowa": [
+"iowa"
+],
+"jeff.": [
+"jeff"
+],
+"johns.": [
+"johns"
+],
+"johns.cas.": [
+"johns-cas"
+],
+"johns.ch.": [
+"johns-ch"
+],
+"kan.": [
+"kan"
+],
+"kan.app.": [
+"kan-app"
+],
+"kan.app.2d": [
+"kan-app-2d"
+],
+"keyes": [
+"keyes"
+],
+"kirby": [
+"kirby"
+],
+"ky.": [
+"ky"
+],
+"ky.op.": [
+"ky-op"
+],
+"l.ed.": [],
+"l.ed.2d": [
+"l-ed-2d"
+],
+"la.": [
+"la"
+],
+"la.ann.": [
+"la-ann"
+],
+"la.app.": [
+"la-app"
+],
+"lans.": [
+"lans"
+],
+"lans.ch.": [
+"lans-ch"
+],
+"lawtimes(n.s.)": [
+"law-times-ns"
+],
+"liquortaxrep.": [
+"liquor-tax-rep"
+],
+"lock.rev.cas.": [
+"lock-rev-cas"
+],
+"m.j.": [
+"mj"
+],
+"mann.unrep.cas.": [
+"mann-unrep-cas"
+],
+"mart.(n.s.)": [
+"mart-ns"
+],
+"mart.(o.s.)": [
+"mart-os"
+],
+"mass.": [
+"mass"
+],
+"mass.app.ct.": [
+"mass-app-ct"
+],
+"mass.app.dec.": [
+"mass-app-dec"
+],
+"mass.app.div.": [
+"mass-app-div",
+"mass-app-div-annual"
+],
+"mass.l.rptr.": [
+"mass-l-rptr"
+],
+"mass.supp.": [
+"mass-supp"
+],
+"mccahon": [
+"mccahon"
+],
+"mcgl.": [
+"mcgl"
+],
+"mcgrath": [
+"mcgrath"
+],
+"md.": [
+"md"
+],
+"md.app.": [
+"md-app"
+],
+"md.ch.": [
+"md-ch"
+],
+"me.": [
+"me"
+],
+"mich.": [
+"mich"
+],
+"mich.app.": [
+"mich-app"
+],
+"mich.n.p.r.": [
+"mich-np-r"
+],
+"mich.pr.": [
+"mich-pr"
+],
+"miles": [
+"miles"
+],
+"millssurr.": [
+"mills-surr"
+],
+"minn.": [
+"minn"
+],
+"minor": [
+"minor"
+],
+"misc.": [
+"misc"
+],
+"misc.2d": [
+"misc2d"
+],
+"misc.3d": [
+"misc3d"
+],
+"miss.": [
+"miss"
+],
+"miss.(s.&m.ch.)": [
+"miss-s-m-ch"
+],
+"miss.dec.": [
+"miss-dec"
+],
+"mo.": [
+"mo"
+],
+"mo.app.": [
+"mo-app"
+],
+"monaghan": [
+"monaghan"
+],
+"mont.": [
+"mont"
+],
+"mor.st.cas.": [
+"mor-st-cas"
+],
+"morris": [
+"morris"
+],
+"myrick": [
+"myrick"
+],
+"n.c.": [
+"nc"
+],
+"n.c.app.": [
+"nc-app"
+],
+"n.chip.": [
+"n-chip"
+],
+"n.d.": [
+"nd"
+],
+"n.e.2d": [
+"ne2d"
+],
+"n.e.3d": [
+"ne3d"
+],
+"n.h.": [
+"nh"
+],
+"n.j.": [
+"nj"
+],
+"n.j.(manumission)": [
+"nj-manumission"
+],
+"n.j.eq.": [
+"nj-eq"
+],
+"n.j.l.": [
+"njl"
+],
+"n.j.misc.": [
+"nj-misc"
+],
+"n.j.super.": [
+"nj-super"
+],
+"n.j.tax": [
+"nj-tax"
+],
+"n.m.": [
+"nm"
+],
+"n.m.app.": [
+"nm-app"
+],
+"n.mar.i.": [
+"n-mar-i"
+],
+"n.mar.i.commw.": [
+"n-mar-i-commw"
+],
+"n.w.2d": [
+"nw2d"
+],
+"n.y.": [
+"ny"
+],
+"n.y.2d": [
+"ny-2d"
+],
+"n.y.3d": [
+"ny3d"
+],
+"n.y.cityct.rep.": [
+"ny-city-ct-rep"
+],
+"n.y.crim.": [
+"ny-crim"
+],
+"n.y.proc.ct.ass.": [
+"ny-proc-ct-ass"
+],
+"n.y.s.": [
+"nys"
+],
+"n.y.st.rep.": [
+"ny-st-rep"
+],
+"n.y.sup.ct.": [
+"ny-sup-ct"
+],
+"n.y.super.ct.": [
+"ny-super-ct"
+],
+"navajorptr.": [
+"navajo-rptr"
+],
+"neb.": [
+"neb"
+],
+"neb.app.": [
+"neb-app"
+],
+"nev.": [
+"nev"
+],
+"ohio": [
+"ohio"
+],
+"ohioapp.": [
+"ohio-app"
+],
+"ohioapp.2d": [
+"ohio-app-2d"
+],
+"ohioapp.3d": [
+"ohio-app-3d"
+],
+"ohioapp.unrep.": [
+"ohio-app-unrep"
+],
+"ohioc.a.": [
+"ohio-ca"
+],
+"ohioc.c.": [
+"ohio-cc"
+],
+"ohioc.c.(n.s.)": [
+"ohio-cc-ns"
+],
+"ohioc.c.dec.": [
+"ohio-cc-dec"
+],
+"ohioch.": [
+"ohio-ch"
+],
+"ohiocir.dec.": [
+"ohio-cir-dec"
+],
+"ohiol.r.": [
+"ohio-lr"
+],
+"ohiolawabs.": [
+"ohio-law-abs"
+],
+"ohiomisc.": [
+"ohio-misc"
+],
+"ohiomisc.2d": [
+"ohio-misc-2d"
+],
+"ohion.p.": [
+"ohio-np"
+],
+"ohion.p.(n.s.)": [
+"ohio-np-ns"
+],
+"ohiost.": [
+"ohio-st"
+],
+"ohiost.2d": [
+"ohio-st-2d"
+],
+"ohiost.3d": [
+"ohio-st-3d"
+],
+"okla.": [
+"okla"
+],
+"okla.crim.": [
+"okla-crim"
+],
+"or.": [
+"or"
+],
+"or.app.": [
+"or-app"
+],
+"or.tax": [
+"or-tax"
+],
+"p.2d": [
+"p2d"
+],
+"p.3d": [
+"p3d"
+],
+"p.r.": [
+"pr"
+],
+"p.r.dec.": [
+"pr-dec"
+],
+"p.r.fed.": [
+"pr-fed"
+],
+"p.r.sent.": [
+"pr-sent"
+],
+"pa.": [
+"pa"
+],
+"pa.(admiralty)": [
+"pa-admiralty"
+],
+"pa.commw.": [
+"pa-commw"
+],
+"pa.d.&c.": [
+"pa-d-c"
+],
+"pa.d.&c.2d": [
+"pa-d-c2d"
+],
+"pa.d.&c.3d": [
+"pa-d-c3d"
+],
+"pa.d.&c.4th": [
+"pa-d-c4th"
+],
+"pa.d.&c.5th": [
+"pa-d-c5th"
+],
+"pa.fid.": [
+"pa-fid"
+],
+"pa.just.l.rep.": [
+"pa-just-l-rep"
+],
+"pa.super.": [
+"pa-super"
+],
+"paigech.": [
+"paige-ch"
+],
+"park.crim.rep.": [
+"park-crim-rep"
+],
+"parsons": [
+"parsons"
+],
+"pears.": [
+"pears"
+],
+"pelt.": [
+"pelt"
+],
+"pen.&w.": [
+"pen-w"
+],
+"pennyp.": [
+"pennyp"
+],
+"pin.": [
+"pin"
+],
+"port.": [
+"port"
+],
+"posey": [
+"posey"
+],
+"pow.surr.": [
+"pow-surr"
+],
+"r.i.": [
+"ri"
+],
+"r.i.dec.": [
+"ri-dec"
+],
+"rawle": [
+"rawle"
+],
+"rec.co.ch.(s.c.)": [
+"rec-co-ch-sc"
+],
+"rec.co.ct.": [
+"rec-co-ct"
+],
+"rec.v.a.ct.(r.i.)": [
+"rec-va-ct-ri"
+],
+"redf.": [
+"redf"
+],
+"rep.cont.el.": [
+"rep-cont-el"
+],
+"rep.cont.elect.case.": [
+"rep-cont-elect-case"
+],
+"rob.": [
+"rob"
+],
+"robards": [
+"robards"
+],
+"root": [
+"root"
+],
+"s.c.": [
+"sc"
+],
+"s.c.d.c.(n.s.)": [
+"scdc-ns"
+],
+"s.c.eq.": [
+"sc-eq"
+],
+"s.c.l.": [
+"scl"
+],
+"s.ct.": [
+"s-ct"
+],
+"s.d.": [
+"sd"
+],
+"s.e.2d": [
+"se2d"
+],
+"s.w.": [
+"sw"
+],
+"s.w.2d": [
+"sw2d"
+],
+"s.w.3d": [
+"sw3d"
+],
+"sadler": [
+"sadler"
+],
+"sand.ch.": [
+"sand-ch"
+],
+"sarat.ch.sent.": [
+"sarat-ch-sent"
+],
+"seld.notes": [
+"seld-notes"
+],
+"serg.&rawl.": [
+"serg-rawl"
+],
+"shan.cas.": [
+"shan-cas"
+],
+"silv.ct.app.": [
+"silv-ct-app"
+],
+"silv.sup.": [
+"silv-sup"
+],
+"smith(n.h.)": [
+"smith-n-h"
+],
+"so.": [
+"so"
+],
+"so.2d": [
+"so2d"
+],
+"so.3d": [
+"so3d"
+],
+"stew.": [
+"stew"
+],
+"stew.&p.": [
+"stew-p"
+],
+"super.ct.(r.i.)": [
+"super-ct-ri"
+],
+"super.ct.jud.": [
+"super-ct-jud"
+],
+"t.c.": [
+"tc"
+],
+"t.c.a.": [
+"tca"
+],
+"tapp.rep.": [
+"tapp-rep"
+],
+"teiss.": [
+"teiss"
+],
+"tenn.": [
+"tenn"
+],
+"tenn.app.": [
+"tenn-app"
+],
+"tenn.ch.r.": [
+"tenn-ch-r"
+],
+"tenn.crim.app.": [
+"tenn-crim-app"
+],
+"tex.": [
+"tex"
+],
+"tex.civ.app.": [
+"tex-civ-app"
+],
+"tex.crim.": [
+"tex-crim"
+],
+"tex.ct.app.": [
+"tex-ct-app"
+],
+"tex.l.r.": [
+"tex-l-r"
+],
+"thomp.&cook": [
+"thomp-cook"
+],
+"trans.app.": [
+"trans-app"
+],
+"tuck.surr.": [
+"tuck-surr"
+],
+"tyl.": [
+"tyl"
+],
+"u.s.": [
+"us"
+],
+"u.s.app.d.c.": [
+"us-app-dc"
+],
+"u.s.app.lexis": [],
+"u.s.dist.lexis": [],
+"u.s.lexis": [],
+"unrep.tenn.cas.": [
+"unrep-tenn-cas"
+],
+"utah": [
+"utah"
+],
+"utah2d": [
+"utah-2d"
+],
+"v.i.": [
+"vi"
+],
+"va.": [
+"va"
+],
+"va.(patt.&heath)": [
+"va-patt-heath"
+],
+"va.app.": [
+"va-app"
+],
+"va.ch.dec.": [
+"va-ch-dec"
+],
+"va.cir.": [
+"va-cir"
+],
+"va.col.dec.": [
+"va-col-dec"
+],
+"va.dec.": [
+"va-dec"
+],
+"vaux": [
+"vaux"
+],
+"vet.app.": [
+"vet-app"
+],
+"vt.": [
+"vt"
+],
+"w.va.": [
+"w-va"
+],
+"walk.ch.": [
+"walk-ch"
+],
+"walker": [
+"walker"
+],
+"wash.": [
+"wash"
+],
+"wash.2d": [
+"wash-2d"
+],
+"wash.app.": [
+"wash-app"
+],
+"wash.terr.": [
+"wash-terr"
+],
+"watts": [
+"watts"
+],
+"watts&serg.": [
+"watts-serg"
+],
+"wend.": [
+"wend"
+],
+"whart.": [
+"whart"
+],
+"wheel.cr.cas.": [
+"wheel-cr-cas"
+],
+"white&w.": [
+"white-w"
+],
+"willson": [
+"willson"
+],
+"wilson": [
+"wilson"
+],
+"wis.": [
+"wis"
+],
+"wis.2d": [
+"wis-2d"
+],
+"wl": [],
+"wright": [
+"wright"
+],
+"wyo.": [
+"wyo"
+],
+"yeates": [
+"yeates"
+]
+}

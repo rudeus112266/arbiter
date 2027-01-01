@@ -1,8 +1,18 @@
 import { Contract, TransactionBuilder, Address, nativeToScVal, rpc } from '@stellar/stellar-sdk';
+import { serverConfig } from './serverConfig.js';
+import { retryRead } from './retryRead.js';
 
 const SOROBAN_RPC_URL = import.meta.env.VITE_SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
 const NETWORK_PASSPHRASE = import.meta.env.VITE_NETWORK_PASSPHRASE || 'Test SDF Network ; September 2015';
-const CONTRACT_ID = import.meta.env.VITE_ORACLE_CONTRACT_ID || '';
+const BUILD_CONTRACT_ID = import.meta.env.VITE_ORACLE_CONTRACT_ID || '';
+
+/** The escrow contract: fixed at build time if set, otherwise whatever the
+ * backend serving this page is configured with. */
+export async function getContractId() {
+  const contractId = BUILD_CONTRACT_ID || (await serverConfig.loadConfig()).contractId;
+  if (!contractId) throw new Error('payments are not set up on this server');
+  return contractId;
+}
 
 let server = null;
 function getServer() {
@@ -13,23 +23,25 @@ function getServer() {
 /** Builds a simulated+assembled (but unsigned) contract-call transaction
  * for `sourceAddress` to sign with their own wallet. Uses a nominal fee —
  * the worker never actually pays it, since these calls are always relayed
- * through a /sponsor/* fee-bump endpoint so a zero-XLM worker can stake and
- * withdraw just like they can answer questions. */
+ * through a /sponsor/* fee-bump endpoint so a zero-XLM worker can withdraw
+ * just like they can answer questions. */
 async function buildUnsignedCallXdr(sourceAddress, method, args) {
   const srv = getServer();
-  const account = await srv.getAccount(sourceAddress);
-  const contract = new Contract(CONTRACT_ID);
+  const account = await retryRead(() => srv.getAccount(sourceAddress));
+  const contract = new Contract(await getContractId());
   const tx = new TransactionBuilder(account, { fee: '100', networkPassphrase: NETWORK_PASSPHRASE })
     .addOperation(contract.call(method, ...args))
     .setTimeout(60)
     .build();
-  const prepared = await srv.prepareTransaction(tx);
+  const prepared = await retryRead(() => srv.prepareTransaction(tx));
   return prepared.toXDR();
 }
 
-export async function buildStakeXdr(workerAddress, amountStroops) {
-  return buildUnsignedCallXdr(workerAddress, 'stake', [
-    new Address(workerAddress).toScVal(),
+/** The payer's own escrow payment for one question, at the quoted price. */
+export async function buildSubmitXdr(payerAddress, questionId, amountStroops) {
+  return buildUnsignedCallXdr(payerAddress, 'submit', [
+    new Address(payerAddress).toScVal(),
+    nativeToScVal(BigInt(questionId), { type: 'u64' }),
     nativeToScVal(BigInt(amountStroops), { type: 'i128' }),
   ]);
 }

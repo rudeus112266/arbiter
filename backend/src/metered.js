@@ -1,9 +1,10 @@
 import { nextQuestionId, stashQuestion } from './pendingQuestions.js';
 import { priceForTier, listTiersForClient, stroopsToUsdc } from './pricing.js';
 import { getSmoothedOnlineWorkerCount } from './dispatch.js';
-import { chargeBalance, getBalanceOnChain } from './stellarClient.js';
+import { chargeBalance, getBalanceOnChain, getQuestionOnChain } from './stellarClient.js';
 import { startFulfillment } from './oracle.js';
 import { config } from './config.js';
+import { jobLogger } from './logger.js';
 
 /**
  * The prepaid-balance path: one deposit() (a real on-chain payer signature,
@@ -26,9 +27,14 @@ export async function askMetered(payerAddress, questionText, tierKey, category) 
   const priced = priceForTier(tierKey, getSmoothedOnlineWorkerCount());
 
   // Throws (InsufficientBalance, or any RPC/network failure) if the charge
-  // can't go through — no Question gets opened, no job gets created, so
+  // didn't go through — no Question gets opened, no job gets created, so
   // there is nothing left dangling for the caller to clean up.
-  await chargeBalance(payerAddress, questionId, priced.priceStroops);
+  try {
+    await chargeBalance(payerAddress, questionId, priced.priceStroops);
+  } catch (err) {
+    if (!(await chargeLanded(payerAddress, questionId, priced.priceStroops, err))) throw err;
+    jobLogger(questionId).warn({ err }, 'charge() reported a failure but had landed on-chain — continuing');
+  }
 
   const pending = {
     question: questionText,
@@ -52,6 +58,33 @@ export async function askMetered(payerAddress, questionText, tierKey, category) 
     amountStroops: priced.priceStroops.toString(),
     tiers: listTiersForClient(),
   };
+}
+
+/**
+ * A charge that timed out on our side can still have landed; its retry then
+ * fails (the question exists, or the balance is already drawn down), and
+ * believing that failure would leave the payer charged with nothing asked.
+ * So whatever the error says, ask the chain about this exact question.
+ */
+async function chargeLanded(payerAddress, questionId, priceStroops, chargeErr) {
+  // A contract error is the ledger's own current answer, so one look is
+  // enough. Anything else (a timeout) may still be on its way to a ledger.
+  const reads = /Error\(Contract, #/.test(chargeErr.message || '') ? 1 : 4;
+  let readErr = null;
+  for (let i = 0; i < reads; i += 1) {
+    if (i > 0) await new Promise((r) => setTimeout(r, config.settlementRecheckMs));
+    try {
+      const onChain = await getQuestionOnChain(questionId);
+      readErr = null;
+      if (onChain) return onChain.status === 'pending' && onChain.payer === payerAddress && onChain.amount === BigInt(priceStroops);
+    } catch (err) {
+      readErr = err;
+    }
+  }
+  // The payer isn't out of pocket for good either way: if it did land,
+  // refund_timeout(questionId) returns it. This line is how support finds it.
+  if (readErr) jobLogger(questionId).error({ err: readErr, payerAddress }, 'could not check whether a failed charge() landed');
+  return false;
 }
 
 export async function getMeteredBalance(payerAddress) {

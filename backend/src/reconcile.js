@@ -2,13 +2,24 @@ import Anthropic from '@anthropic-ai/sdk';
 import { config } from './config.js';
 import { logger } from './logger.js';
 
+/** Drops what doesn't change an answer's meaning (case, spacing, most
+ * punctuation) and nothing that does: 1.5 is not 15, -5 is not 5, 3/4 is not
+ * 34, and answers made only of symbols are compared as written. */
 function normalize(text) {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, '')
+  const raw = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const words = raw
+    .replace(/\u2212/g, '-')
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '') // 1,000
+    .replace(/[^\p{L}\p{N}\s]/gu, (ch, i, all) => {
+      const before = all[i - 1] ?? ' ';
+      const after = all.slice(i + 1);
+      if (/\d/.test(before) && /^\d/.test(after)) return ch; // 1.5, 3/4, 10:30
+      const startsNumber = !/[\p{L}\p{N}]/u.test(before) && /^[$€£]?\.?\d/.test(after);
+      return startsNumber && '-.<>≤≥'.includes(ch) ? ch : '';
+    })
     .replace(/\s+/g, ' ')
     .trim();
+  return words || raw;
 }
 
 export function exactMatchVote(submissions) {
@@ -30,6 +41,21 @@ export function exactMatchVote(submissions) {
     matchingWorkerIds: winner.workerIds,
     allAgree: winner.workerIds.length === submissions.length,
   };
+}
+
+/**
+ * Whether enough of the quorum the payer bought agreed: a strict majority of
+ * quorumSize (2 of 3, 2 of 2, 3 of 5). exactMatchVote() and
+ * validateConsensus() only measure agreement among whoever answered, so a
+ * lone answer scores 1 of 1; this measures it against what was paid for.
+ */
+export function quorumReached(matchingWorkerIds, quorumSize) {
+  return new Set(matchingWorkerIds).size * 2 > quorumSize;
+}
+
+/** Whether enough verifiers answered for any majority to be possible. */
+export function turnoutSufficient(answerCount, quorumSize) {
+  return answerCount * 2 > quorumSize;
 }
 
 const REPORT_CONSENSUS_TOOL = {
@@ -56,9 +82,12 @@ const REPORT_CONSENSUS_TOOL = {
   },
 };
 
+/** Whether the instant tier (and Claude reconciliation) can work at all. */
+export const isLlmConfigured = () => Boolean(config.anthropicApiKey);
+
 let anthropicClient = null;
 function getClient() {
-  if (!config.anthropicApiKey) return null;
+  if (!isLlmConfigured()) return null;
   if (!anthropicClient) {
     // The SDK's own defaults (2 retries, but a 10-MINUTE timeout) are tuned
     // for long-running batch/agentic use, not a call sitting in the

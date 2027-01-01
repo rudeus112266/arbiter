@@ -36,6 +36,20 @@ export function vecOfAddresses(addresses) {
   );
 }
 
+// Four RPC round trips plus a ledger close (about 5 s). On testnet, 10 s was
+// not enough on a slow connection: a refund failed twice for no other reason.
+const ADMIN_TX_TIMEOUT_MS = 35_000;
+
+// The public RPC's servers aren't always in step: one that is behind can
+// answer that an account doesn't exist, or not know a question just paid
+// for. Reads made before anything is signed wait that out.
+export const RPC_READ_RETRY = {
+  attempts: 5,
+  timeoutMs: 6_000,
+  baseDelayMs: 400,
+  isRetryable: (err) => !/HostError|Error\(Contract/.test(err?.message || ''),
+};
+
 /** Builds, prepares (simulates + assembles auth/footprint), signs as the
  * platform admin, submits, and polls a contract call. Used ONLY for
  * resolve()/refund() — the backend never signs on behalf of a payer or
@@ -48,25 +62,25 @@ export function vecOfAddresses(addresses) {
  * *logical* call is also safe at the contract level: resolve()/refund()
  * both reject a non-Pending question, so a retry that lands after an
  * earlier attempt actually succeeded just fails harmlessly with
- * QuestionNotPending instead of double-settling anything. Bounded to 2
- * attempts / 10s each — this sits in the critical path of settling a
+ * QuestionNotPending instead of double-settling anything. Bounded to 3
+ * attempts / 35s each — this sits in the critical path of settling a
  * question, so it must fail fast enough to still hit the fail-closed
  * refund fallback promptly, not retry indefinitely.
  */
-async function runInvokeAsAdmin(method, scValArgs) {
+async function runInvokeAsAdmin(method, scValArgs, contractId) {
   return withRetry(
     async () => {
       const srv = getServer();
       const admin = getAdminKeypair();
-      const account = await srv.getAccount(admin.publicKey());
-      const contract = new Contract(config.contractId);
+      const account = await withRetry(() => srv.getAccount(admin.publicKey()), { ...RPC_READ_RETRY, label: 'rpc.getAccount' });
+      const contract = new Contract(contractId);
 
       const tx = new TransactionBuilder(account, { fee: '1000000', networkPassphrase: config.networkPassphrase })
         .addOperation(contract.call(method, ...scValArgs))
         .setTimeout(60)
         .build();
 
-      const prepared = await srv.prepareTransaction(tx);
+      const prepared = await withRetry(() => srv.prepareTransaction(tx), { ...RPC_READ_RETRY, label: `rpc.prepareTransaction(${method})` });
       prepared.sign(admin);
 
       const sendResult = await srv.sendTransaction(prepared);
@@ -80,7 +94,7 @@ async function runInvokeAsAdmin(method, scValArgs) {
       }
       return { hash: sendResult.hash, result: finalResult };
     },
-    { attempts: 2, timeoutMs: 10_000, baseDelayMs: 300, label: `invokeAsAdmin(${method})` },
+    { attempts: 3, timeoutMs: ADMIN_TX_TIMEOUT_MS, baseDelayMs: 300, label: `invokeAsAdmin(${method})` },
   );
 }
 
@@ -125,10 +139,14 @@ export function createSerialQueue() {
   };
 }
 
-const serializeAdminCall = createSerialQueue();
+/** The one queue for every transaction that consumes the platform account's
+ * sequence number: contract calls below, sponsored onboarding (sponsor.js)
+ * and the testnet faucet (faucet.js). Fee-bumps don't belong here — they use
+ * the inner transaction's sequence, not the platform's. */
+export const serializePlatformTx = createSerialQueue();
 
-function invokeAsAdmin(method, scValArgs) {
-  return serializeAdminCall(() => runInvokeAsAdmin(method, scValArgs));
+export function invokeAsAdmin(method, scValArgs, contractId = config.contractId) {
+  return serializePlatformTx(() => runInvokeAsAdmin(method, scValArgs, contractId));
 }
 
 export async function resolveQuestion(questionId, matchingWorkerAddresses, losingWorkerAddresses = []) {
@@ -168,11 +186,11 @@ export function decodeStatus(raw) {
   return String(raw).toLowerCase();
 }
 
-async function simulateReadOnly(method, scValArgs = []) {
+export async function simulateReadOnly(method, scValArgs = [], contractId = config.contractId) {
   return withRetry(
     async () => {
       const srv = getServer();
-      const contract = new Contract(config.contractId);
+      const contract = new Contract(contractId);
       // Simulation-only calls need a source account for a well-formed envelope
       // but never actually sign or submit, so any funded-looking public key works.
       const simSourceKey = config.platformAddress || Keypair.random().publicKey();

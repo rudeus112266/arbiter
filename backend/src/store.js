@@ -22,6 +22,14 @@ import { logger } from './logger.js';
 class MemoryStore {
   constructor() {
     this.map = new Map();
+    setInterval(() => this.sweep(), 60_000).unref();
+  }
+
+  /** Drops expired entries. get() only does so for keys that are asked for
+   * again, which most (rate limits, quotes, challenges) never are. */
+  sweep() {
+    const now = Date.now();
+    for (const [key, entry] of this.map) if (entry.expiresAt && entry.expiresAt < now) this.map.delete(key);
   }
 
   async get(key) {
@@ -57,7 +65,9 @@ class MemoryStore {
     const now = Date.now();
     const current = entry && (!entry.expiresAt || entry.expiresAt >= now) ? entry.value : 0;
     const next = current + 1;
-    this.map.set(key, { value: next, expiresAt: ttlMs ? now + ttlMs : null });
+    // The first increment sets the expiry, as in RedisStore.incr().
+    const expiresAt = next > 1 ? entry.expiresAt : ttlMs ? now + ttlMs : null;
+    this.map.set(key, { value: next, expiresAt });
     return next;
   }
 
